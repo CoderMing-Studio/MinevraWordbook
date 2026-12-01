@@ -1,0 +1,223 @@
+package com.minevra.wordbook.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+class WordbookStorage(context: Context) {
+
+    private val prefs = context.getSharedPreferences("minevra_wordbook_prefs", Context.MODE_PRIVATE)
+
+    companion object {
+        private const val KEY_LEGACY_FOLDERS = "folders_json_v1"
+        private const val KEY_TAGS = "tags_json_v2"
+        private const val KEY_ENTRIES = "entries_json_v1"
+        private const val KEY_DARK_THEME = "dark_theme_v1"
+        private const val KEY_GLOW_ENABLED = "glow_enabled_v1"
+    }
+
+    fun loadDarkTheme(defaultDark: Boolean): Boolean =
+        if (prefs.contains(KEY_DARK_THEME)) prefs.getBoolean(KEY_DARK_THEME, defaultDark) else defaultDark
+
+    fun saveDarkTheme(isDark: Boolean) {
+        prefs.edit().putBoolean(KEY_DARK_THEME, isDark).apply()
+    }
+
+    fun loadGlowEnabled(): Boolean = prefs.getBoolean(KEY_GLOW_ENABLED, true)
+
+    fun saveGlowEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GLOW_ENABLED, enabled).apply()
+    }
+
+    fun loadTags(): List<TagItem> {
+        val raw = prefs.getString(KEY_TAGS, null)
+            ?: prefs.getString(KEY_LEGACY_FOLDERS, null)
+            ?: return WordData.DEFAULT_TAGS
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<TagItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                list.add(
+                    TagItem(
+                        id = obj.getString("id"),
+                        name = obj.getString("name"),
+                        builtin = obj.optBoolean("builtin", false)
+                    )
+                )
+            }
+            if (list.isEmpty()) WordData.DEFAULT_TAGS else list
+        } catch (_: Exception) {
+            WordData.DEFAULT_TAGS
+        }
+    }
+
+    fun saveTags(tags: List<TagItem>) {
+        prefs.edit().putString(KEY_TAGS, tagsToJson(tags).toString()).apply()
+    }
+
+    fun loadEntries(): List<WordEntry> {
+        val raw = prefs.getString(KEY_ENTRIES, null) ?: return emptyList()
+        return try {
+            parseEntriesJson(JSONArray(raw))
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveEntries(entries: List<WordEntry>) {
+        prefs.edit().putString(KEY_ENTRIES, entriesToJson(entries).toString()).apply()
+    }
+
+    fun exportBackupJson(tags: List<TagItem>, entries: List<WordEntry>): String {
+        val root = JSONObject().apply {
+            put("app", "Minevra Wordbook")
+            put("version", 2)
+            put("exportedAt", System.currentTimeMillis())
+            put("tags", tagsToJson(tags))
+            put("entries", entriesToJson(entries))
+        }
+        return root.toString(2)
+    }
+
+    fun importBackupJson(raw: String): Pair<List<TagItem>, List<WordEntry>>? {
+        return try {
+            val root = JSONObject(raw)
+            val tagsArr = root.optJSONArray("tags") ?: root.optJSONArray("folders")
+            val entriesArr = root.optJSONArray("entries") ?: return null
+
+            val tags = if (tagsArr != null && tagsArr.length() > 0) {
+                val list = ArrayList<TagItem>(tagsArr.length())
+                for (i in 0 until tagsArr.length()) {
+                    val obj = tagsArr.getJSONObject(i)
+                    list.add(
+                        TagItem(
+                            id = obj.getString("id"),
+                            name = obj.getString("name"),
+                            builtin = obj.optBoolean("builtin", false)
+                        )
+                    )
+                }
+                list
+            } else {
+                WordData.DEFAULT_TAGS
+            }
+
+            val entries = parseEntriesJson(entriesArr)
+            tags to entries
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun tagsToJson(tags: List<TagItem>): JSONArray = JSONArray().apply {
+        for (t in tags) {
+            put(JSONObject().apply {
+                put("id", t.id)
+                put("name", t.name)
+                put("builtin", t.builtin)
+            })
+        }
+    }
+
+    private fun entriesToJson(entries: List<WordEntry>): JSONArray = JSONArray().apply {
+        for (e in entries) {
+            put(JSONObject().apply {
+                put("id", e.id)
+                put("type", e.type.key)
+                put("tagIds", JSONArray(e.tagIds.ifEmpty { listOf("general") }))
+                put("word", e.word)
+                if (e.forms != null) {
+                    put("forms", JSONObject().apply {
+                        put("n", e.forms.noun)
+                        put("v", e.forms.verb)
+                        put("adj", e.forms.adjective)
+                        put("adv", e.forms.adverb)
+                    })
+                }
+                put("phrasalTag", e.phrasalTag)
+                if (e.irregular != null) {
+                    put("irreg", JSONObject().apply {
+                        put("v1", e.irregular.v1)
+                        put("v2", e.irregular.v2)
+                        put("v3", e.irregular.v3)
+                    })
+                }
+                put("meaning", e.meaning)
+                put("example", e.example)
+                put("synonyms", JSONArray(e.synonyms))
+                put("antonyms", JSONArray(e.antonyms))
+                put("updatedAt", e.updatedAt)
+            })
+        }
+    }
+
+    private fun parseEntriesJson(arr: JSONArray): List<WordEntry> {
+        val list = ArrayList<WordEntry>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+
+            // Seamless migration from legacy folderId to multi tagIds
+            val tagIds = ArrayList<String>()
+            val tagArr = obj.optJSONArray("tagIds")
+            if (tagArr != null) {
+                for (j in 0 until tagArr.length()) {
+                    val tid = tagArr.optString(j, "").trim()
+                    if (tid.isNotEmpty() && tid !in tagIds) tagIds.add(tid)
+                }
+            }
+            if (tagIds.isEmpty()) {
+                val legacyFolder = obj.optString("folderId", "general").trim()
+                tagIds.add(if (legacyFolder.isNotEmpty()) legacyFolder else "general")
+            }
+
+            val formsObj = obj.optJSONObject("forms")
+            val forms = formsObj?.let {
+                WordForms(
+                    noun = it.optString("n", ""),
+                    verb = it.optString("v", ""),
+                    adjective = it.optString("adj", ""),
+                    adverb = it.optString("adv", "")
+                )
+            }
+            val irregObj = obj.optJSONObject("irreg")
+            val irreg = irregObj?.let {
+                IrregularForms(
+                    v1 = it.optString("v1", ""),
+                    v2 = it.optString("v2", ""),
+                    v3 = it.optString("v3", "")
+                )
+            }
+            val syns = parseStringArray(obj.optJSONArray("synonyms"))
+            val ants = parseStringArray(obj.optJSONArray("antonyms"))
+
+            list.add(
+                WordEntry(
+                    id = obj.getString("id"),
+                    type = EntryType.fromKey(obj.optString("type", "word")),
+                    tagIds = tagIds,
+                    word = obj.optString("word", ""),
+                    forms = forms,
+                    phrasalTag = obj.optString("phrasalTag", ""),
+                    irregular = irreg,
+                    meaning = obj.optString("meaning", ""),
+                    example = obj.optString("example", ""),
+                    synonyms = syns,
+                    antonyms = ants,
+                    updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                )
+            )
+        }
+        return list
+    }
+
+    private fun parseStringArray(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val list = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i, "").trim()
+            if (s.isNotEmpty()) list.add(s)
+        }
+        return list
+    }
+}

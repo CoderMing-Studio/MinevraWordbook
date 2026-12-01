@@ -1,0 +1,129 @@
+package com.minevra.wordbook
+
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.minevra.wordbook.data.DictionaryEngine
+import com.minevra.wordbook.data.IncomingTextRequest
+import com.minevra.wordbook.data.TextWordExtractor
+import com.minevra.wordbook.data.TtsManager
+import com.minevra.wordbook.data.WordbookStorage
+import com.minevra.wordbook.ui.MinevraWordbookTheme
+import com.minevra.wordbook.ui.WordbookApp
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var ttsManager: TtsManager
+    private var incomingTextState = mutableStateOf<IncomingTextRequest?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        handleIncomingIntent(intent)
+
+        val storage = WordbookStorage(applicationContext)
+        val dictionaryEngine = DictionaryEngine(applicationContext)
+        ttsManager = TtsManager(applicationContext)
+
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+        setContent {
+            var isDarkTheme by remember { mutableStateOf(storage.loadDarkTheme(systemDark)) }
+            var glowEnabled by remember { mutableStateOf(storage.loadGlowEnabled()) }
+            val incomingRequest by incomingTextState
+
+            LaunchedEffect(isDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    }
+                )
+            }
+
+            MinevraWordbookTheme(
+                darkTheme = isDarkTheme,
+                glowEnabled = glowEnabled
+            ) {
+                WordbookApp(
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = {
+                        isDarkTheme = !isDarkTheme
+                        storage.saveDarkTheme(isDarkTheme)
+                    },
+                    glowEnabled = glowEnabled,
+                    onToggleGlow = { enabled ->
+                        glowEnabled = enabled
+                        storage.saveGlowEnabled(enabled)
+                    },
+                    storage = storage,
+                    dictionaryEngine = dictionaryEngine,
+                    ttsManager = ttsManager,
+                    incomingTextRequest = incomingRequest,
+                    onConsumeIncomingText = { incomingTextState.value = null }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val rawText: String? = when (intent.action) {
+            Intent.ACTION_PROCESS_TEXT -> {
+                intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            }
+            Intent.ACTION_SEND -> {
+                if (intent.type?.startsWith("text/") == true) {
+                    intent.getStringExtra(Intent.EXTRA_TEXT)
+                        ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                } else {
+                    null
+                }
+            }
+            else -> null
+        }
+
+        val trimmed = rawText?.trim().orEmpty()
+        if (trimmed.isNotEmpty()) {
+            val bulk = TextWordExtractor.isBulkText(trimmed)
+            val payload = if (bulk) trimmed else TextWordExtractor.cleanIncomingSnippet(trimmed)
+            if (payload.isNotEmpty()) {
+                incomingTextState.value = IncomingTextRequest(
+                    id = System.nanoTime(),
+                    text = payload,
+                    isBulk = bulk
+                )
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        if (::ttsManager.isInitialized) {
+            ttsManager.shutdown()
+        }
+        super.onDestroy()
+    }
+}

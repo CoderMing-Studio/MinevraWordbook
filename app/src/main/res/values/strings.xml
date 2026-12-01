@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App full name & short home-screen launcher name -->
+<resources>
+    <string name="app_name">Minevra Wordbook</string>
+    <string name="launcher_name">Wordbook</string>
+</resources>

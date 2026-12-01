@@ -1,0 +1,1235 @@
+package com.minevra.wordbook.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.minevra.wordbook.data.AiBatchMode
+import com.minevra.wordbook.data.AiLauncher
+import com.minevra.wordbook.data.DictionaryEngine
+import com.minevra.wordbook.data.IncomingTextRequest
+import com.minevra.wordbook.data.InstalledAiApp
+import com.minevra.wordbook.data.MarkdownCodec
+import com.minevra.wordbook.data.SetupUiState
+import com.minevra.wordbook.data.SortMode
+import com.minevra.wordbook.data.TagItem
+import com.minevra.wordbook.data.TtsManager
+import com.minevra.wordbook.data.WordEntry
+import com.minevra.wordbook.data.WordbookStorage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.random.Random
+
+@Composable
+fun WordbookApp(
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    glowEnabled: Boolean,
+    onToggleGlow: (Boolean) -> Unit,
+    storage: WordbookStorage,
+    dictionaryEngine: DictionaryEngine,
+    ttsManager: TtsManager,
+    incomingTextRequest: IncomingTextRequest? = null,
+    onConsumeIncomingText: () -> Unit = {}
+) {
+    val c = LocalWordbookColors.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    var tags by remember { mutableStateOf(storage.loadTags()) }
+    var entries by remember { mutableStateOf(storage.loadEntries()) }
+    var activeTagId by remember { mutableStateOf("all") }
+    var searchQuery by remember { mutableStateOf("") }
+
+    // Phase 2 study & sorting state
+    var hideMeanings by remember { mutableStateOf(false) }
+    var revealedMeaningIds by remember { mutableStateOf(setOf<String>()) }
+    var sortMode by remember { mutableStateOf(SortMode.NEWEST) }
+    var shuffleSeed by remember { mutableIntStateOf(1) }
+    var showSortDialog by remember { mutableStateOf(false) }
+
+    // Phase 2 multi-select state
+    var selectedEntryIds by remember { mutableStateOf(setOf<String>()) }
+    val selectionMode = selectedEntryIds.isNotEmpty()
+    var showBatchTagDialog by remember { mutableStateOf(false) }
+
+    // Phase 2 AI prompt & app picker state
+    var aiBatchTargets by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
+    var aiBatchContextLabel by remember { mutableStateOf<String?>(null) }
+    var showAiBatchModeDialog by remember { mutableStateOf(false) }
+
+    var pendingAiPrompt by remember { mutableStateOf<String?>(null) }
+    var pendingAiSubtitle by remember { mutableStateOf("") }
+    var detectedAiApps by remember { mutableStateOf<List<InstalledAiApp>>(emptyList()) }
+
+    var setupState by remember {
+        mutableStateOf(
+            if (dictionaryEngine.hasCachedDictionary()) SetupUiState(visible = false)
+            else SetupUiState(visible = true)
+        )
+    }
+    var dictWordCount by remember { mutableIntStateOf(dictionaryEngine.wordCount) }
+    var dictIsFull by remember { mutableStateOf(dictionaryEngine.isFullDictionary) }
+
+    var viewingEntry by remember { mutableStateOf<WordEntry?>(null) }
+    var showEntrySheet by remember { mutableStateOf(false) }
+    var editingEntry by remember { mutableStateOf<WordEntry?>(null) }
+    var entryPrefillText by remember { mutableStateOf<String?>(null) }
+
+    // Phase 3 bulk text extraction state
+    var showBulkExtractSheet by remember { mutableStateOf(false) }
+    var bulkExtractPrefill by remember { mutableStateOf<String?>(null) }
+
+    var showTagDialog by remember { mutableStateOf(false) }
+    var editingTag by remember { mutableStateOf<TagItem?>(null) }
+
+    var showSettingsDialog by remember { mutableStateOf(false) }
+
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+    var toastNonce by remember { mutableIntStateOf(0) }
+
+    fun showToast(msg: String) {
+        toastMessage = msg
+        toastNonce++
+    }
+
+    fun speakText(text: String) {
+        val ok = ttsManager.speak(text)
+        if (!ok) {
+            showToast("Offline speech engine is initializing...")
+        }
+    }
+
+    fun openAiAppPicker(prompt: String, subtitle: String) {
+        detectedAiApps = AiLauncher.detectInstalledAiApps(context)
+        pendingAiSubtitle = subtitle
+        pendingAiPrompt = prompt
+    }
+
+    fun triggerBatchAi(targets: List<WordEntry>, contextLabel: String?) {
+        if (targets.isEmpty()) {
+            showToast("No words to send to AI")
+            return
+        }
+        if (targets.size == 1 && contextLabel == null) {
+            val single = targets.first()
+            openAiAppPicker(
+                prompt = AiLauncher.buildSingleWordPrompt(single),
+                subtitle = "Word: \"${single.displayHeadword}\""
+            )
+            return
+        }
+        aiBatchTargets = targets
+        aiBatchContextLabel = contextLabel
+        showAiBatchModeDialog = true
+    }
+
+    LaunchedEffect(toastNonce) {
+        if (toastMessage != null) {
+            delay(1800)
+            toastMessage = null
+        }
+    }
+
+    fun startFullDownload() {
+        setupState = SetupUiState(
+            visible = true,
+            progress = 0.04f,
+            statusText = "Connecting...",
+            percentText = "4%",
+            showErrorActions = false
+        )
+        scope.launch {
+            val ok = dictionaryEngine.downloadFullDictionary { progress, status, pct ->
+                setupState = setupState.copy(
+                    progress = progress,
+                    statusText = status,
+                    percentText = pct,
+                    showErrorActions = false
+                )
+            }
+            if (ok) {
+                dictWordCount = dictionaryEngine.wordCount
+                dictIsFull = dictionaryEngine.isFullDictionary
+                delay(220)
+                setupState = setupState.copy(visible = false)
+                val fmt = NumberFormat.getIntegerInstance().format(dictWordCount)
+                showToast("$fmt words saved offline")
+            } else {
+                setupState = setupState.copy(
+                    statusText = "No internet connection detected",
+                    percentText = "Offline",
+                    subtitleText = "Connect to the internet once to download the full 370,000+ word dictionary, or start now with the core offline dictionary.",
+                    showErrorActions = true
+                )
+            }
+        }
+    }
+
+    // Boot offline dictionary once
+    LaunchedEffect(Unit) {
+        val loaded = dictionaryEngine.loadCachedDictionary()
+        if (loaded) {
+            dictWordCount = dictionaryEngine.wordCount
+            dictIsFull = dictionaryEngine.isFullDictionary
+            setupState = setupState.copy(visible = false)
+        } else {
+            startFullDownload()
+        }
+    }
+
+    // Handle incoming PROCESS_TEXT / Share intents from external apps
+    LaunchedEffect(incomingTextRequest?.id) {
+        val req = incomingTextRequest ?: return@LaunchedEffect
+        viewingEntry = null
+        showSettingsDialog = false
+        showSortDialog = false
+        showTagDialog = false
+        selectedEntryIds = emptySet()
+
+        if (req.isBulk) {
+            showEntrySheet = false
+            bulkExtractPrefill = req.text
+            showBulkExtractSheet = true
+        } else {
+            showBulkExtractSheet = false
+            editingEntry = null
+            entryPrefillText = req.text
+            showEntrySheet = true
+        }
+        onConsumeIncomingText()
+    }
+
+    // Native SAF Backup Export & Import
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val ok = try {
+                    val json = storage.exportBackupJson(tags, entries)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                withContext(Dispatchers.Main) {
+                    showToast(if (ok) "Backup exported" else "Export failed")
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val parsed = try {
+                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    if (raw != null) storage.importBackupJson(raw) else null
+                } catch (_: Exception) {
+                    null
+                }
+                withContext(Dispatchers.Main) {
+                    if (parsed != null) {
+                        tags = parsed.first
+                        entries = parsed.second
+                        storage.saveTags(tags)
+                        storage.saveEntries(entries)
+                        showSettingsDialog = false
+                        showToast("Imported ${entries.size} entries")
+                    } else {
+                        showToast("Invalid backup file")
+                    }
+                }
+            }
+        }
+    }
+
+    // Native SAF Markdown (.md) Export & Import
+    val exportMarkdownLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val ok = try {
+                    val md = MarkdownCodec.exportMarkdown(tags, entries)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(md.toByteArray(Charsets.UTF_8))
+                    }
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                withContext(Dispatchers.Main) {
+                    showToast(if (ok) "Markdown (.md) exported" else "Markdown export failed")
+                }
+            }
+        }
+    }
+
+    val importMarkdownLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val result = try {
+                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    if (raw != null) {
+                        MarkdownCodec.importMarkdown(
+                            rawMarkdown = raw,
+                            existingTags = tags,
+                            existingEntries = entries,
+                            dictionaryEngine = dictionaryEngine
+                        )
+                    } else {
+                        null
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                withContext(Dispatchers.Main) {
+                    if (result != null) {
+                        if (result.importedEntries.isNotEmpty()) {
+                            tags = result.updatedTags
+                            entries = result.importedEntries + entries
+                            storage.saveTags(tags)
+                            storage.saveEntries(entries)
+                            showSettingsDialog = false
+                            val addedCount = result.importedEntries.size
+                            val skipMsg = if (result.skippedDuplicates > 0) {
+                                " (${result.skippedDuplicates} duplicates skipped)"
+                            } else {
+                                ""
+                            }
+                            showToast("Imported $addedCount from Markdown$skipMsg")
+                        } else if (result.skippedDuplicates > 0) {
+                            showSettingsDialog = false
+                            showToast("All ${result.skippedDuplicates} words already exist")
+                        } else {
+                            showToast("No entries found in Markdown file")
+                        }
+                    } else {
+                        showToast("Could not read Markdown file")
+                    }
+                }
+            }
+        }
+    }
+
+    // Native Android Back Navigation
+    val anyOverlayOpen = pendingAiPrompt != null ||
+        showAiBatchModeDialog ||
+        showBatchTagDialog ||
+        showSortDialog ||
+        showBulkExtractSheet ||
+        viewingEntry != null ||
+        showEntrySheet ||
+        showTagDialog ||
+        showSettingsDialog
+
+    BackHandler(enabled = anyOverlayOpen || selectionMode || searchQuery.isNotEmpty() || activeTagId != "all") {
+        when {
+            pendingAiPrompt != null -> pendingAiPrompt = null
+            showAiBatchModeDialog -> showAiBatchModeDialog = false
+            showBatchTagDialog -> showBatchTagDialog = false
+            showSortDialog -> showSortDialog = false
+            showBulkExtractSheet -> {
+                showBulkExtractSheet = false
+                bulkExtractPrefill = null
+            }
+            showEntrySheet -> {
+                showEntrySheet = false
+                entryPrefillText = null
+            }
+            viewingEntry != null -> viewingEntry = null
+            showTagDialog -> showTagDialog = false
+            showSettingsDialog -> showSettingsDialog = false
+            selectionMode -> selectedEntryIds = emptySet()
+            searchQuery.isNotEmpty() -> searchQuery = ""
+            activeTagId != "all" -> activeTagId = "all"
+        }
+    }
+
+    val tagMap = remember(tags) { tags.associateBy { it.id } }
+
+    fun tagNameOf(id: String): String = tagMap[id]?.name ?: "General"
+
+    fun tagNamesOf(ids: List<String>): List<String> =
+        ids.mapNotNull { tagMap[it]?.name }.distinct()
+
+    val tagCounts by remember(entries, tags) {
+        derivedStateOf {
+            val map = HashMap<String, Int>()
+            map["all"] = entries.size
+            for (e in entries) {
+                val uniqueTags = e.tagIds.ifEmpty { listOf("general") }.distinct()
+                for (tid in uniqueTags) {
+                    map[tid] = (map[tid] ?: 0) + 1
+                }
+            }
+            map
+        }
+    }
+
+    val filteredEntries by remember(entries, activeTagId, searchQuery, tagMap, sortMode, shuffleSeed) {
+        derivedStateOf {
+            val q = searchQuery.trim().lowercase()
+            val base = entries.filter { e ->
+                val eTags = e.tagIds.ifEmpty { listOf("general") }
+                val tagOk = activeTagId == "all" || activeTagId in eTags
+                if (!tagOk) return@filter false
+                if (q.isEmpty()) return@filter true
+                val hay = buildString {
+                    append(e.word).append(' ')
+                    append(e.meaning).append(' ')
+                    append(e.example).append(' ')
+                    e.forms?.let {
+                        append(it.noun).append(' ').append(it.verb).append(' ')
+                        append(it.adjective).append(' ').append(it.adverb).append(' ')
+                    }
+                    e.irregular?.let {
+                        append(it.v1).append(' ').append(it.v2).append(' ').append(it.v3).append(' ')
+                    }
+                    append(e.phrasalTag).append(' ')
+                    e.synonyms.forEach { append(it).append(' ') }
+                    e.antonyms.forEach { append(it).append(' ') }
+                    eTags.forEach { tid -> tagMap[tid]?.name?.let { append(it).append(' ') } }
+                }.lowercase()
+                hay.contains(q)
+            }
+
+            when (sortMode) {
+                SortMode.NEWEST -> base.sortedByDescending { it.updatedAt }
+                SortMode.ALPHA_ASC -> base.sortedBy { it.normalizedKey }
+                SortMode.ALPHA_DESC -> base.sortedByDescending { it.normalizedKey }
+                SortMode.SHUFFLE -> base.shuffled(Random(shuffleSeed))
+            }
+        }
+    }
+
+    val selectedEntries by remember(entries, selectedEntryIds) {
+        derivedStateOf { entries.filter { it.id in selectedEntryIds } }
+    }
+
+    val listState = rememberLazyListState()
+    val isScrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8 }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.bg)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            // Top Bar + Search + Tag Strip
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.bg)
+                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 10.dp)
+            ) {
+                if (selectionMode) {
+                    // Selection Mode Top Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SmallIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "Exit selection",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedEntryIds = emptySet()
+                                }
+                            )
+                            Text(
+                                text = "${selectedEntryIds.size} selected",
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = c.ink
+                            )
+                        }
+
+                        val visibleIds = filteredEntries.map { it.id }.toSet()
+                        val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedEntryIds }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.bgSoft)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedEntryIds = if (allVisibleSelected) {
+                                        selectedEntryIds - visibleIds
+                                    } else {
+                                        selectedEntryIds + visibleIds
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SelectAll,
+                                contentDescription = null,
+                                tint = c.ink,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (allVisibleSelected) "Deselect" else "Select All",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = c.ink
+                            )
+                        }
+                    }
+                } else {
+                    // Standard Top Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Text(
+                                text = "Minevra Wordbook",
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = c.ink,
+                                letterSpacing = (-0.4).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(c.bgSoft)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = entries.size.toString(),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    color = c.inkMuted
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SmallIconButton(
+                                icon = if (hideMeanings) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (hideMeanings) "Show meanings" else "Hide meanings",
+                                active = hideMeanings,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    hideMeanings = !hideMeanings
+                                    revealedMeaningIds = emptySet()
+                                    showToast(if (hideMeanings) "Meanings hidden" else "Meanings visible")
+                                }
+                            )
+                            SmallIconButton(
+                                icon = if (sortMode == SortMode.SHUFFLE) Icons.Rounded.Shuffle else Icons.Rounded.SwapVert,
+                                contentDescription = "Sort and shuffle",
+                                subtleActive = sortMode != SortMode.NEWEST,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showSortDialog = true
+                                }
+                            )
+                            SmallIconButton(
+                                icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = "Toggle theme",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleTheme()
+                                }
+                            )
+                            SmallIconButton(
+                                icon = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showSettingsDialog = true
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(11.dp))
+
+                // Search Bar
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    cursorBrush = SolidColor(c.accent),
+                    textStyle = TextStyle(color = c.ink, fontSize = 14.5.sp),
+                    decorationBox = { inner ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .ambientGlow(c.glowSubtle, cornerRadius = 15.dp, blurRadius = 10.dp, offsetY = 1.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(c.bgElevated)
+                                .border(1.dp, c.border, RoundedCornerShape(15.dp))
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = c.inkMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search words, meanings, examples, tags...",
+                                        color = c.inkMuted,
+                                        fontSize = 14.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                                inner()
+                            }
+                            if (searchQuery.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .clickable { searchQuery = "" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear",
+                                        tint = c.inkMuted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                )
+
+                Spacer(Modifier.height(11.dp))
+
+                // Tag Filter Chips Strip (active tag exposes AI button for Tag-based AI study)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    SelectablePill(
+                        text = "All",
+                        selected = activeTagId == "all",
+                        count = tagCounts["all"] ?: 0,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeTagId = "all"
+                        }
+                    )
+                    tags.forEach { tag ->
+                        val isActive = activeTagId == tag.id
+                        val countForTag = tagCounts[tag.id] ?: 0
+                        SelectablePill(
+                            text = tag.name,
+                            selected = isActive,
+                            count = countForTag,
+                            showAiIcon = isActive && countForTag > 0 && !selectionMode,
+                            onAiClick = {
+                                val tagEntries = entries.filter { tag.id in it.tagIds }
+                                triggerBatchAi(tagEntries, "#${tag.name}")
+                            },
+                            showEditIcon = !tag.builtin && isActive && !selectionMode,
+                            onEditClick = {
+                                editingTag = tag
+                                showTagDialog = true
+                            },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                activeTagId = tag.id
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (isScrolled) {
+                HorizontalDivider(thickness = 1.dp, color = c.border)
+            }
+
+            // Entry List or Empty State
+            if (filteredEntries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 28.dp, vertical = 56.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.bgSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MenuBook,
+                                contentDescription = null,
+                                tint = c.inkSecondary,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = when {
+                                searchQuery.isNotBlank() -> "No matching entries"
+                                activeTagId != "all" -> "No words tagged #${tagNameOf(activeTagId)}"
+                                else -> "Your wordbook is empty"
+                            },
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 20.sp,
+                            color = c.ink
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = when {
+                                searchQuery.isNotBlank() -> "Nothing found for \"$searchQuery\"."
+                                activeTagId != "all" -> "Tap + New Word below to save your first entry with this tag."
+                                else -> "Tap + New Word below to capture English words, phrasal verbs, or irregular verbs with tags."
+                            },
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                            color = c.inkMuted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 18.dp,
+                        end = 18.dp,
+                        top = 8.dp,
+                        bottom = 112.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    items(items = filteredEntries, key = { it.id }) { entry ->
+                        val visibleTagNames = if (activeTagId == "all") {
+                            tagNamesOf(entry.tagIds)
+                        } else {
+                            tagNamesOf(entry.tagIds.filter { it != activeTagId })
+                        }
+                        val isSelected = entry.id in selectedEntryIds
+                        WordEntryCard(
+                            entry = entry,
+                            tagNames = visibleTagNames,
+                            hideMeaning = hideMeanings,
+                            isMeaningRevealed = entry.id in revealedMeaningIds,
+                            selectionMode = selectionMode,
+                            isSelected = isSelected,
+                            onSpeak = ::speakText,
+                            onRevealMeaning = {
+                                revealedMeaningIds = revealedMeaningIds + entry.id
+                            },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (selectionMode) {
+                                    selectedEntryIds = if (isSelected) {
+                                        selectedEntryIds - entry.id
+                                    } else {
+                                        selectedEntryIds + entry.id
+                                    }
+                                } else {
+                                    viewingEntry = entry
+                                }
+                            },
+                            onLongClick = {
+                                selectedEntryIds = if (isSelected) {
+                                    selectedEntryIds - entry.id
+                                } else {
+                                    selectedEntryIds + entry.id
+                                }
+                            },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = FastMotion.fastTween(120),
+                                placementSpec = FastMotion.snappySpring(),
+                                fadeOutSpec = FastMotion.fastTween(90)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Bottom Dock: switches smoothly between normal dock and multi-select action dock
+        AnimatedVisibility(
+            visible = !selectionMode,
+            enter = fadeIn(FastMotion.fastTween(100)) + slideInVertically(
+                initialOffsetY = { it / 2 },
+                animationSpec = FastMotion.snappySpring()
+            ),
+            exit = fadeOut(FastMotion.fastTween(80)) + slideOutVertically(
+                targetOffsetY = { it / 2 },
+                animationSpec = FastMotion.fastTween(90)
+            ),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            FloatingDock(
+                onNewWord = {
+                    viewingEntry = null
+                    editingEntry = null
+                    entryPrefillText = null
+                    showEntrySheet = true
+                },
+                onBulkExtract = {
+                    viewingEntry = null
+                    bulkExtractPrefill = null
+                    showBulkExtractSheet = true
+                },
+                onNewTag = {
+                    editingTag = null
+                    showTagDialog = true
+                }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = fadeIn(FastMotion.fastTween(100)) + slideInVertically(
+                initialOffsetY = { it / 2 },
+                animationSpec = FastMotion.snappySpring()
+            ),
+            exit = fadeOut(FastMotion.fastTween(80)) + slideOutVertically(
+                targetOffsetY = { it / 2 },
+                animationSpec = FastMotion.fastTween(90)
+            ),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            MultiSelectDock(
+                onBatchTags = { showBatchTagDialog = true },
+                onBatchAi = {
+                    triggerBatchAi(selectedEntries, null)
+                },
+                onBatchDelete = {
+                    val count = selectedEntryIds.size
+                    entries = entries.filterNot { it.id in selectedEntryIds }
+                    storage.saveEntries(entries)
+                    selectedEntryIds = emptySet()
+                    showToast("Deleted $count ${if (count == 1) "entry" else "entries"}")
+                }
+            )
+        }
+
+        // View Bottom Sheet (Read-first mode with Speak, AI, and Edit)
+        EntryViewSheet(
+            visible = viewingEntry != null,
+            entry = viewingEntry,
+            tagNames = viewingEntry?.let { tagNamesOf(it.tagIds) } ?: emptyList(),
+            onSpeak = ::speakText,
+            onAiClick = { target ->
+                openAiAppPicker(
+                    prompt = AiLauncher.buildSingleWordPrompt(target),
+                    subtitle = "Word: \"${target.displayHeadword}\""
+                )
+            },
+            onEdit = { target ->
+                viewingEntry = null
+                editingEntry = target
+                entryPrefillText = null
+                showEntrySheet = true
+            },
+            onDismiss = { viewingEntry = null }
+        )
+
+        // Add / Edit Bottom Sheet
+        EntryBottomSheet(
+            visible = showEntrySheet,
+            editingEntry = editingEntry,
+            prefillText = entryPrefillText,
+            dictWordCount = dictWordCount,
+            activeTagId = activeTagId,
+            tags = tags,
+            existingEntries = entries,
+            dictionaryEngine = dictionaryEngine,
+            onDismiss = {
+                showEntrySheet = false
+                entryPrefillText = null
+            },
+            onOpenExisting = { existing ->
+                showEntrySheet = false
+                entryPrefillText = null
+                viewingEntry = existing
+            },
+            onSave = { saved ->
+                val idx = entries.indexOfFirst { it.id == saved.id }
+                entries = if (idx >= 0) {
+                    entries.toMutableList().apply { this[idx] = saved }
+                } else {
+                    listOf(saved) + entries
+                }
+                storage.saveEntries(entries)
+                showEntrySheet = false
+                entryPrefillText = null
+                showToast(if (idx >= 0) "Entry updated" else "Saved to wordbook")
+            },
+            onDelete = { id ->
+                entries = entries.filterNot { it.id == id }
+                storage.saveEntries(entries)
+                showEntrySheet = false
+                entryPrefillText = null
+                viewingEntry = null
+                showToast("Entry deleted")
+            },
+            onShowToast = ::showToast
+        )
+
+        // Bulk Text Word Extractor Bottom Sheet
+        BulkExtractSheet(
+            visible = showBulkExtractSheet,
+            prefillText = bulkExtractPrefill,
+            activeTagId = activeTagId,
+            tags = tags,
+            existingEntries = entries,
+            dictionaryEngine = dictionaryEngine,
+            dictWordCount = dictWordCount,
+            onDismiss = {
+                showBulkExtractSheet = false
+                bulkExtractPrefill = null
+            },
+            onAddEntries = { newItems ->
+                if (newItems.isNotEmpty()) {
+                    val existingSet = entries.map { it.normalizedKey }.toHashSet()
+                    val filteredNew = newItems.filter { it.normalizedKey !in existingSet }
+                    if (filteredNew.isNotEmpty()) {
+                        entries = filteredNew + entries
+                        storage.saveEntries(entries)
+                        showToast(
+                            if (filteredNew.size == 1) "Added 1 word with forms"
+                            else "Added ${filteredNew.size} words with forms"
+                        )
+                    } else {
+                        showToast("All selected words are already saved")
+                    }
+                }
+                showBulkExtractSheet = false
+                bulkExtractPrefill = null
+            },
+            onShowToast = ::showToast
+        )
+
+        // Sort & Shuffle Dialog
+        SortModalDialog(
+            visible = showSortDialog,
+            currentMode = sortMode,
+            onSelect = { chosen ->
+                sortMode = chosen
+                if (chosen == SortMode.SHUFFLE) {
+                    shuffleSeed++
+                }
+                showSortDialog = false
+                showToast(
+                    when (chosen) {
+                        SortMode.NEWEST -> "Sorted by newest"
+                        SortMode.ALPHA_ASC -> "Sorted A to Z"
+                        SortMode.ALPHA_DESC -> "Sorted Z to A"
+                        SortMode.SHUFFLE -> "List shuffled"
+                    }
+                )
+            },
+            onDismiss = { showSortDialog = false }
+        )
+
+        // Batch Tag Edit Dialog
+        BatchTagModalDialog(
+            visible = showBatchTagDialog,
+            selectedEntries = selectedEntries,
+            tags = tags,
+            onApply = { toAdd, toRemove ->
+                if (toAdd.isNotEmpty() || toRemove.isNotEmpty()) {
+                    entries = entries.map { e ->
+                        if (e.id !in selectedEntryIds) e
+                        else {
+                            val updated = (e.tagIds.toSet() + toAdd - toRemove)
+                                .toList()
+                                .ifEmpty { listOf("general") }
+                            e.copy(tagIds = updated)
+                        }
+                    }
+                    storage.saveEntries(entries)
+                    showToast("Updated tags for ${selectedEntryIds.size} entries")
+                }
+                showBatchTagDialog = false
+                selectedEntryIds = emptySet()
+            },
+            onDismiss = { showBatchTagDialog = false }
+        )
+
+        // AI Batch Mode Dialog (Word-by-Word vs Unified Paragraph)
+        AiBatchModeDialog(
+            visible = showAiBatchModeDialog,
+            wordCount = aiBatchTargets.size,
+            contextLabel = aiBatchContextLabel,
+            onChooseMode = { mode ->
+                showAiBatchModeDialog = false
+                val prompt = when (mode) {
+                    AiBatchMode.WORD_BY_WORD -> AiLauncher.buildBatchBreakdownPrompt(aiBatchTargets, aiBatchContextLabel)
+                    AiBatchMode.PARAGRAPH -> AiLauncher.buildBatchParagraphPrompt(aiBatchTargets, aiBatchContextLabel)
+                }
+                val label = aiBatchContextLabel?.let { "$it · " } ?: ""
+                openAiAppPicker(
+                    prompt = prompt,
+                    subtitle = "$label${aiBatchTargets.size} words · ${mode.title}"
+                )
+            },
+            onDismiss = { showAiBatchModeDialog = false }
+        )
+
+        // AI App Picker Bottom Sheet
+        AiAppPickerSheet(
+            visible = pendingAiPrompt != null,
+            subtitle = pendingAiSubtitle,
+            installedApps = detectedAiApps,
+            onPickApp = { app ->
+                val prompt = pendingAiPrompt ?: return@AiAppPickerSheet
+                pendingAiPrompt = null
+                selectedEntryIds = emptySet()
+                val msg = AiLauncher.launchAiApp(context, app, prompt)
+                showToast(msg)
+            },
+            onCopyOnly = {
+                val prompt = pendingAiPrompt ?: return@AiAppPickerSheet
+                AiLauncher.copyToClipboard(context, prompt)
+                pendingAiPrompt = null
+                selectedEntryIds = emptySet()
+                showToast("English prompt copied to clipboard")
+            },
+            onSystemShare = {
+                val prompt = pendingAiPrompt ?: return@AiAppPickerSheet
+                pendingAiPrompt = null
+                selectedEntryIds = emptySet()
+                AiLauncher.openSystemShare(context, prompt)
+            },
+            onDismiss = { pendingAiPrompt = null }
+        )
+
+        // Tag Create / Edit Dialog
+        TagModalDialog(
+            visible = showTagDialog,
+            editingTag = editingTag,
+            onDismiss = { showTagDialog = false },
+            onConfirm = { newName ->
+                val current = editingTag
+                if (current != null) {
+                    tags = tags.map { if (it.id == current.id) it.copy(name = newName) else it }
+                    storage.saveTags(tags)
+                    showTagDialog = false
+                    showToast("Tag renamed")
+                } else {
+                    val newId = "t_${System.currentTimeMillis()}"
+                    tags = tags + TagItem(id = newId, name = newName, builtin = false)
+                    storage.saveTags(tags)
+                    activeTagId = newId
+                    showTagDialog = false
+                    showToast("Tag \"$newName\" created")
+                }
+            },
+            onDelete = { tagId ->
+                entries = entries.map { e ->
+                    val remaining = e.tagIds.filterNot { it == tagId }
+                    e.copy(tagIds = remaining.ifEmpty { listOf("general") })
+                }
+                tags = tags.filterNot { it.id == tagId }
+                if (activeTagId == tagId) activeTagId = "all"
+                storage.saveTags(tags)
+                storage.saveEntries(entries)
+                showTagDialog = false
+                showToast("Tag removed")
+            }
+        )
+
+        // Settings & Glow Toggle Dialog
+        SettingsModalDialog(
+            visible = showSettingsDialog,
+            wordCount = dictWordCount,
+            isFullDict = dictIsFull,
+            savedEntriesCount = entries.size,
+            tagsCount = tags.size,
+            glowEnabled = glowEnabled,
+            onToggleGlow = onToggleGlow,
+            onRedownloadDict = {
+                showSettingsDialog = false
+                startFullDownload()
+            },
+            onExportBackup = {
+                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                exportLauncher.launch("minevra-wordbook-backup-$stamp.json")
+            },
+            onImportBackup = {
+                importLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            onExportMarkdown = {
+                if (entries.isEmpty()) {
+                    showToast("No entries to export")
+                } else {
+                    val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                    exportMarkdownLauncher.launch("minevra-wordbook-$stamp.md")
+                }
+            },
+            onImportMarkdown = {
+                importMarkdownLauncher.launch(arrayOf("text/markdown", "text/plain", "text/*", "*/*"))
+            },
+            onDismiss = { showSettingsDialog = false }
+        )
+
+        // Snappy Toast Pill
+        AnimatedVisibility(
+            visible = toastMessage != null,
+            enter = fadeIn(FastMotion.fastTween(90)) + slideInVertically(
+                initialOffsetY = { it / 2 },
+                animationSpec = FastMotion.snappySpring()
+            ),
+            exit = fadeOut(FastMotion.fastTween(90)) + slideOutVertically(
+                targetOffsetY = { it / 2 },
+                animationSpec = FastMotion.fastTween(90)
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 86.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .ambientGlow(c.glowPrimary, cornerRadius = 99.dp, blurRadius = 14.dp)
+                    .clip(CircleShape)
+                    .background(c.accent)
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = toastMessage.orEmpty(),
+                    color = c.accentInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // First-launch one-time dictionary setup overlay
+        SetupOverlay(
+            state = setupState,
+            onRetry = ::startFullDownload,
+            onUseCore = {
+                scope.launch {
+                    dictionaryEngine.saveCoreDictionary()
+                    dictWordCount = dictionaryEngine.wordCount
+                    dictIsFull = dictionaryEngine.isFullDictionary
+                    setupState = setupState.copy(visible = false)
+                    showToast("Core offline dictionary ready")
+                }
+            }
+        )
+    }
+}
