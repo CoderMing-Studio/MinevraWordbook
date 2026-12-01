@@ -248,32 +248,35 @@ object MarkdownCodec {
             }
 
             // Metadata bullets
-            TYPE_LINE.matchEntire(trimmed)?.let { m ->
+            val typeMatch = TYPE_LINE.matchEntire(trimmed)
+            if (typeMatch != null) {
                 readingMeaning = false
-                val valLower = m.groupValues[1].trim().lowercase()
+                val valLower = typeMatch.groupValues[1].trim().lowercase()
                 currentType = when {
                     valLower.contains("phrasal") -> EntryType.PHRASAL
                     valLower.contains("irregular") -> EntryType.IRREGULAR
                     else -> EntryType.WORD
                 }
-                return@let
-            }?.also { continue }
+                continue
+            }
 
-            TAGS_LINE.matchEntire(trimmed)?.let { m ->
+            val tagsMatch = TAGS_LINE.matchEntire(trimmed)
+            if (tagsMatch != null) {
                 readingMeaning = false
-                val rawTags = m.groupValues[1].split(',')
+                val rawTags = tagsMatch.groupValues[1].split(',')
                 for (rt in rawTags) {
                     val cleanedTag = rt.trim().removePrefix("#").trim()
                     if (cleanedTag.isNotEmpty() && cleanedTag != "—") {
                         currentTagNames.add(cleanedTag)
                     }
                 }
-                return@let
-            }?.also { continue }
+                continue
+            }
 
-            FORMS_LINE.matchEntire(trimmed)?.let { m ->
+            val formsMatch = FORMS_LINE.matchEntire(trimmed)
+            if (formsMatch != null) {
                 readingMeaning = false
-                val body = m.groupValues[1].trim()
+                val body = formsMatch.groupValues[1].trim()
                 val parts = body.split('|').map { it.trim() }
                 val kvMap = LinkedHashMap<String, String>()
                 for (p in parts) {
@@ -298,46 +301,50 @@ object MarkdownCodec {
                         adverb = kvMap["adv"] ?: kvMap["adverb"].orEmpty()
                     )
                 }
-                return@let
-            }?.also { continue }
+                continue
+            }
 
-            PATTERN_LINE.matchEntire(trimmed)?.let { m ->
+            val patternMatch = PATTERN_LINE.matchEntire(trimmed)
+            if (patternMatch != null) {
                 readingMeaning = false
-                val pat = m.groupValues[1].trim()
+                val pat = patternMatch.groupValues[1].trim()
                 currentPattern = if (pat == "—" || pat == "-") "" else pat
-                return@let
-            }?.also { continue }
+                continue
+            }
 
-            MEANING_LINE.matchEntire(trimmed)?.let { m ->
+            val meaningMatch = MEANING_LINE.matchEntire(trimmed)
+            if (meaningMatch != null) {
                 readingMeaning = true
-                val firstLine = m.groupValues[1].trim()
+                val firstLine = meaningMatch.groupValues[1].trim()
                 if (firstLine.isNotEmpty() && firstLine != "—") {
                     currentMeaningLines.add(firstLine)
                 }
-                return@let
-            }?.also { continue }
+                continue
+            }
 
-            SYNONYMS_LINE.matchEntire(trimmed)?.let { m ->
+            val synonymsMatch = SYNONYMS_LINE.matchEntire(trimmed)
+            if (synonymsMatch != null) {
                 readingMeaning = false
-                for (item in m.groupValues[1].split(',')) {
+                for (item in synonymsMatch.groupValues[1].split(',')) {
                     val clean = item.trim().lowercase()
                     if (clean.isNotEmpty() && clean != "—" && clean != "-") {
                         currentSynonyms.add(clean)
                     }
                 }
-                return@let
-            }?.also { continue }
+                continue
+            }
 
-            ANTONYMS_LINE.matchEntire(trimmed)?.let { m ->
+            val antonymsMatch = ANTONYMS_LINE.matchEntire(trimmed)
+            if (antonymsMatch != null) {
                 readingMeaning = false
-                for (item in m.groupValues[1].split(',')) {
+                for (item in antonymsMatch.groupValues[1].split(',')) {
                     val clean = item.trim().lowercase()
                     if (clean.isNotEmpty() && clean != "—" && clean != "-") {
                         currentAntonyms.add(clean)
                     }
                 }
-                return@let
-            }?.also { continue }
+                continue
+            }
 
             // Multi-line meaning continuation (indented line after - **Meaning:**)
             if (readingMeaning && trimmed.isNotEmpty() && !trimmed.startsWith("- **")) {
