@@ -16,9 +16,11 @@ object MarkdownCodec {
     private val TAGS_LINE = Regex("^-\\s*\\*\\*Tags:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val FORMS_LINE = Regex("^-\\s*\\*\\*Forms:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val PATTERN_LINE = Regex("^-\\s*\\*\\*Pattern:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
-    private val MEANING_LINE = Regex("^-\\s*\\*\\*Meaning:\\*\\*\\s*(.*)$", RegexOption.IGNORE_CASE)
+    private val PREP_LINE = Regex("^-\\s*\\*\\*Prepositions?:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
+    private val MEANING_LINE = Regex("^-\\s*\\*\\*Meanings?:\\*\\*\\s*(.*)$", RegexOption.IGNORE_CASE)
     private val SYNONYMS_LINE = Regex("^-\\s*\\*\\*Synonyms:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val ANTONYMS_LINE = Regex("^-\\s*\\*\\*Antonyms:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
+    private val NUMBERED_PREFIX = Regex("^\\d+\\.\\s+(.+)$")
 
     fun exportMarkdown(tags: List<TagItem>, entries: List<WordEntry>): String {
         val tagMap = tags.associateBy { it.id }
@@ -70,12 +72,23 @@ object MarkdownCodec {
                     }
                 }
 
-                if (entry.meaning.isNotBlank()) {
-                    val cleanMeaning = entry.meaning.replace("\r\n", "\n").trim()
+                if (entry.prepositions.isNotEmpty()) {
+                    appendLine("- **Prepositions:** ${entry.prepositions.joinToString(", ")}")
+                }
+
+                val meanings = entry.allMeanings
+                if (meanings.size == 1) {
+                    val cleanMeaning = meanings.first().replace("\r\n", "\n").trim()
                     val meaningLines = cleanMeaning.split('\n')
                     appendLine("- **Meaning:** ${meaningLines.first()}")
                     for (extraLine in meaningLines.drop(1)) {
                         appendLine("  $extraLine")
+                    }
+                } else if (meanings.size > 1) {
+                    appendLine("- **Meanings:**")
+                    meanings.forEachIndexed { idx, m ->
+                        val clean = m.replace("\r\n", "\n").replace("\n", " ").trim()
+                        appendLine("  ${idx + 1}. $clean")
                     }
                 }
 
@@ -122,7 +135,8 @@ object MarkdownCodec {
         var currentForms: WordForms? = null
         var currentIrregular: IrregularForms? = null
         var currentPattern = ""
-        val currentMeaningLines = ArrayList<String>()
+        val currentPrepositions = ArrayList<String>()
+        val currentMeanings = ArrayList<String>()
         var readingMeaning = false
         val currentSynonyms = ArrayList<String>()
         val currentAntonyms = ArrayList<String>()
@@ -186,6 +200,8 @@ object MarkdownCodec {
                 null
             }
 
+            val finalMeanings = currentMeanings.map { it.trim() }.filter { it.isNotEmpty() }
+
             val idx = imported.size
             imported.add(
                 WordEntry(
@@ -200,7 +216,9 @@ object MarkdownCodec {
                     forms = resolvedForms,
                     phrasalTag = if (currentType == EntryType.PHRASAL) currentPattern else "",
                     irregular = resolvedIrregular,
-                    meaning = currentMeaningLines.joinToString("\n").trim(),
+                    meaning = finalMeanings.firstOrNull().orEmpty(),
+                    meanings = finalMeanings,
+                    prepositions = currentPrepositions.distinct(),
                     example = currentExampleLines.joinToString("\n").trim(),
                     synonyms = currentSynonyms.distinct(),
                     antonyms = currentAntonyms.distinct(),
@@ -213,7 +231,6 @@ object MarkdownCodec {
         for (rawLine in lines) {
             val trimmed = rawLine.trim()
 
-            // Start of a new entry heading: "## headword"
             if (trimmed.startsWith("## ") && !trimmed.startsWith("###")) {
                 flushCurrent()
                 currentHeadword = trimmed.removePrefix("## ").trim()
@@ -222,7 +239,8 @@ object MarkdownCodec {
                 currentForms = null
                 currentIrregular = null
                 currentPattern = ""
-                currentMeaningLines.clear()
+                currentPrepositions.clear()
+                currentMeanings.clear()
                 readingMeaning = false
                 currentSynonyms.clear()
                 currentAntonyms.clear()
@@ -237,7 +255,6 @@ object MarkdownCodec {
                 continue
             }
 
-            // Blockquote example sentence
             if (trimmed.startsWith(">")) {
                 readingMeaning = false
                 val exText = trimmed.removePrefix(">").trim()
@@ -247,7 +264,6 @@ object MarkdownCodec {
                 continue
             }
 
-            // Metadata bullets
             val typeMatch = TYPE_LINE.matchEntire(trimmed)
             if (typeMatch != null) {
                 readingMeaning = false
@@ -312,12 +328,25 @@ object MarkdownCodec {
                 continue
             }
 
+            val prepMatch = PREP_LINE.matchEntire(trimmed)
+            if (prepMatch != null) {
+                readingMeaning = false
+                for (item in prepMatch.groupValues[1].split(',')) {
+                    val clean = item.trim().lowercase()
+                    if (clean.isNotEmpty() && clean != "—" && clean != "-") {
+                        currentPrepositions.add(clean)
+                    }
+                }
+                continue
+            }
+
             val meaningMatch = MEANING_LINE.matchEntire(trimmed)
             if (meaningMatch != null) {
                 readingMeaning = true
                 val firstLine = meaningMatch.groupValues[1].trim()
                 if (firstLine.isNotEmpty() && firstLine != "—") {
-                    currentMeaningLines.add(firstLine)
+                    val numMatch = NUMBERED_PREFIX.matchEntire(firstLine)
+                    currentMeanings.add(numMatch?.groupValues?.get(1)?.trim() ?: firstLine)
                 }
                 continue
             }
@@ -346,9 +375,15 @@ object MarkdownCodec {
                 continue
             }
 
-            // Multi-line meaning continuation (indented line after - **Meaning:**)
             if (readingMeaning && trimmed.isNotEmpty() && !trimmed.startsWith("- **")) {
-                currentMeaningLines.add(trimmed)
+                val numMatch = NUMBERED_PREFIX.matchEntire(trimmed)
+                if (numMatch != null) {
+                    currentMeanings.add(numMatch.groupValues[1].trim())
+                } else if (currentMeanings.isNotEmpty()) {
+                    currentMeanings[currentMeanings.lastIndex] = currentMeanings.last() + "\n" + trimmed
+                } else {
+                    currentMeanings.add(trimmed)
+                }
             }
         }
 

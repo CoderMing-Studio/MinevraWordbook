@@ -389,7 +389,7 @@ fun WordEntryCard(
 
         Spacer(Modifier.height(7.dp))
 
-        if (shouldMask && (entry.meaning.isNotBlank() || entry.example.isNotBlank())) {
+        if (shouldMask && (entry.allMeanings.isNotEmpty() || entry.example.isNotBlank())) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -422,9 +422,15 @@ fun WordEntryCard(
                 )
             }
         } else {
-            if (entry.meaning.isNotBlank()) {
+            val meaningsList = entry.allMeanings
+            if (meaningsList.isNotEmpty()) {
+                val displayMeaning = if (meaningsList.size == 1) {
+                    meaningsList.first()
+                } else {
+                    meaningsList.mapIndexed { idx, m -> "${idx + 1}. $m" }.joinToString("\n")
+                }
                 Text(
-                    text = entry.meaning,
+                    text = displayMeaning,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     color = c.inkSecondary,
@@ -510,12 +516,16 @@ fun WordEntryCard(
             }
         }
 
-        // Synonyms & Antonyms Rows
-        if (entry.synonyms.isNotEmpty() || entry.antonyms.isNotEmpty()) {
+        // Prepositions, Synonyms & Antonyms Rows
+        if (entry.prepositions.isNotEmpty() || entry.synonyms.isNotEmpty() || entry.antonyms.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(thickness = 1.dp, color = c.border)
-            if (entry.synonyms.isNotEmpty()) {
+            if (entry.prepositions.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
+                RelationChipsRow(label = "PREP", items = entry.prepositions)
+            }
+            if (entry.synonyms.isNotEmpty()) {
+                Spacer(Modifier.height(if (entry.prepositions.isNotEmpty()) 6.dp else 8.dp))
                 RelationChipsRow(label = "SYN", items = entry.synonyms)
             }
             if (entry.antonyms.isNotEmpty()) {
@@ -797,10 +807,10 @@ fun EntryViewSheet(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        if (f.noun.isNotBlank()) FormPill("NOUN", f.noun) { onSpeak(f.noun) }
-                                        if (f.verb.isNotBlank()) FormPill("VERB", f.verb) { onSpeak(f.verb) }
-                                        if (f.adjective.isNotBlank()) FormPill("ADJ", f.adjective) { onSpeak(f.adjective) }
-                                        if (f.adverb.isNotBlank()) FormPill("ADV", f.adverb) { onSpeak(f.adverb) }
+                                        WordForms.splitValues(f.noun).forEach { v -> FormPill("NOUN", v) { onSpeak(v) } }
+                                        WordForms.splitValues(f.verb).forEach { v -> FormPill("VERB", v) { onSpeak(v) } }
+                                        WordForms.splitValues(f.adjective).forEach { v -> FormPill("ADJ", v) { onSpeak(v) } }
+                                        WordForms.splitValues(f.adverb).forEach { v -> FormPill("ADV", v) { onSpeak(v) } }
                                     }
                                 }
                             }
@@ -838,14 +848,41 @@ fun EntryViewSheet(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FieldHeader("MEANING")
-                        if (current.meaning.isNotBlank()) {
+                        val meaningsList = current.allMeanings
+                        FieldHeader(if (meaningsList.size > 1) "MEANINGS" else "MEANING")
+                        if (meaningsList.size == 1) {
                             Text(
-                                text = current.meaning,
+                                text = meaningsList.first(),
                                 fontSize = 15.5.sp,
                                 lineHeight = 23.sp,
                                 color = c.ink
                             )
+                        } else if (meaningsList.size > 1) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                meaningsList.forEachIndexed { idx, m ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}.",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = c.inkMuted,
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        )
+                                        Text(
+                                            text = m,
+                                            fontSize = 15.sp,
+                                            lineHeight = 22.sp,
+                                            color = c.ink,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
                         } else {
                             Text(
                                 text = "No meaning added yet. Tap the pencil icon above to write your own definition.",
@@ -853,6 +890,32 @@ fun EntryViewSheet(
                                 fontStyle = FontStyle.Italic,
                                 color = c.inkMuted
                             )
+                        }
+                    }
+
+                    if (current.prepositions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            FieldHeader("PREPOSITIONS", "Tap to listen")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                current.prepositions.forEach { prep ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(c.bg)
+                                            .border(1.dp, c.border, CircleShape)
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSpeak(prep)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(text = prep, fontSize = 13.5.sp, color = c.ink)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1765,7 +1828,9 @@ fun EntryBottomSheet(
     var irregV2 by remember { mutableStateOf("") }
     var irregV3 by remember { mutableStateOf("") }
 
-    var meaningText by remember { mutableStateOf("") }
+    val meaningInputs = remember { mutableStateListOf("") }
+    var prepInput by remember { mutableStateOf("") }
+    val prepositions = remember { mutableStateListOf<String>() }
     var exampleText by remember { mutableStateOf("") }
 
     var synInput by remember { mutableStateOf("") }
@@ -1787,10 +1852,13 @@ fun EntryBottomSheet(
             irregSugs = emptyList()
             synSugs = emptyList()
             antSugs = emptyList()
+            prepInput = ""
             synInput = ""
             antInput = ""
+            prepositions.clear()
             synonyms.clear()
             antonyms.clear()
+            meaningInputs.clear()
             selectedTagIds.clear()
 
             if (editingEntry != null) {
@@ -1810,7 +1878,9 @@ fun EntryBottomSheet(
                 irregV2 = editingEntry.irregular?.v2 ?: ""
                 irregV3 = editingEntry.irregular?.v3 ?: ""
 
-                meaningText = editingEntry.meaning
+                val existingMeanings = editingEntry.allMeanings
+                if (existingMeanings.isNotEmpty()) meaningInputs.addAll(existingMeanings) else meaningInputs.add("")
+                prepositions.addAll(editingEntry.prepositions)
                 exampleText = editingEntry.example
                 synonyms.addAll(editingEntry.synonyms)
                 antonyms.addAll(editingEntry.antonyms)
@@ -1826,7 +1896,7 @@ fun EntryBottomSheet(
                 irregV1 = ""
                 irregV2 = ""
                 irregV3 = ""
-                meaningText = ""
+                meaningInputs.add("")
                 exampleText = ""
 
                 val rawPrefill = prefillText?.trim().orEmpty()
@@ -1913,6 +1983,15 @@ fun EntryBottomSheet(
         formAdj = forms.adjective
         formAdv = forms.adverb
         wordFormHint = if (matched) "Forms detected (editable)" else "Enter forms manually if needed"
+    }
+
+    fun addPreposition(raw: String) {
+        val clean = raw.trim().lowercase()
+        if (clean.isNotEmpty() && clean !in prepositions) {
+            prepositions.add(clean)
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        prepInput = ""
     }
 
     fun addSynonym(raw: String) {
@@ -2171,6 +2250,7 @@ fun EntryBottomSheet(
                             )
 
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FieldHeader("WORD FORMS", "Use commas for multiple (e.g. satisfied, satisfying)")
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2292,14 +2372,82 @@ fun EntryBottomSheet(
                         }
                     }
 
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FieldHeader("MEANINGS", "Add one or more definitions")
+                        meaningInputs.forEachIndexed { idx, mVal ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                WarmInputField(
+                                    value = mVal,
+                                    onValueChange = { meaningInputs[idx] = it },
+                                    placeholder = if (idx == 0) "Write your own meaning or nuance..." else "Additional meaning #${idx + 1}...",
+                                    singleLine = false,
+                                    minHeight = if (idx == 0) 68.dp else 54.dp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (meaningInputs.size > 1) {
+                                    SmallIconButton(
+                                        icon = Icons.Rounded.Close,
+                                        contentDescription = "Remove meaning",
+                                        onClick = {
+                                            meaningInputs.removeAt(idx)
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.bgSoft)
+                                .clickable {
+                                    meaningInputs.add("")
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = c.inkSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Add another meaning",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = c.inkSecondary
+                            )
+                        }
+                    }
+
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FieldHeader("MEANING", "Your own definition")
+                        FieldHeader("PREPOSITIONS", "Comma or Done to add (e.g. in, with, on)")
                         WarmInputField(
-                            value = meaningText,
-                            onValueChange = { meaningText = it },
-                            placeholder = "Write your own meaning or nuance...",
-                            singleLine = false,
-                            minHeight = 76.dp
+                            value = prepInput,
+                            onValueChange = { raw ->
+                                if (raw.contains(",")) {
+                                    raw.split(",").forEach { addPreposition(it) }
+                                } else {
+                                    prepInput = raw
+                                }
+                            },
+                            placeholder = "e.g. in, on, with, interested in...",
+                            imeAction = ImeAction.Done,
+                            onImeAction = { addPreposition(prepInput) }
+                        )
+                        RemovableChipList(
+                            items = prepositions,
+                            onRemove = { index ->
+                                prepositions.removeAt(index)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                         )
                     }
 
@@ -2419,6 +2567,7 @@ fun EntryBottomSheet(
                     PrimaryPillButton(
                         text = if (editingEntry != null) "Update Entry" else "Save to Wordbook",
                         onClick = {
+                            if (prepInput.isNotBlank()) addPreposition(prepInput)
                             if (synInput.isNotBlank()) addSynonym(synInput)
                             if (antInput.isNotBlank()) addAntonym(antInput)
 
@@ -2477,7 +2626,9 @@ fun EntryBottomSheet(
                                 forms = forms,
                                 phrasalTag = pTag,
                                 irregular = irreg,
-                                meaning = meaningText.trim(),
+                                meaning = meaningInputs.map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty(),
+                                meanings = meaningInputs.map { it.trim() }.filter { it.isNotEmpty() },
+                                prepositions = prepositions.toList(),
                                 example = exampleText.trim(),
                                 synonyms = synonyms.toList(),
                                 antonyms = antonyms.toList(),

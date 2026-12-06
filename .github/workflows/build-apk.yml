@@ -25,11 +25,38 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Check signing secrets
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > release-keystore.jks
+            {
+              printf 'storeFile=%s\n' 'release-keystore.jks'
+              printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+              printf 'keyAlias=%s\n' "$KEY_ALIAS"
+              printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+            } > key.properties
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Minevra-Wordbook.apk
+      - name: Build Signed Release APK
+        if: steps.signing.outputs.enabled == 'true'
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk Minevra-Wordbook.apk
+
+      - name: Build Debug APK (Fallback when signing secrets not set)
+        if: steps.signing.outputs.enabled != 'true'
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk Minevra-Wordbook.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -37,3 +64,7 @@ jobs:
           name: Minevra-Wordbook-APK
           path: Minevra-Wordbook.apk
           retention-days: 30
+
+      - name: Clean up signing files
+        if: always()
+        run: rm -f key.properties release-keystore.jks

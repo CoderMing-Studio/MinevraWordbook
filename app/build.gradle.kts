@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties()
+val hasKeystoreProperties = keystorePropertiesFile.exists()
+
+if (hasKeystoreProperties) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
 android {
@@ -12,12 +22,32 @@ android {
         applicationId = "com.minevra.wordbook"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasKeystoreProperties) {
+                val storeFilePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+                val storePwd = keystoreProperties.getProperty("storePassword")?.trim().orEmpty()
+                val alias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
+                val keyPwd = keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
+                if (storeFilePath.isNotEmpty() && storePwd.isNotEmpty() && alias.isNotEmpty() && keyPwd.isNotEmpty()) {
+                    storeFile = rootProject.file(storeFilePath)
+                    storePassword = storePwd
+                    keyAlias = alias
+                    keyPassword = keyPwd
+                }
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (hasKeystoreProperties) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

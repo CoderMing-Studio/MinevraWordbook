@@ -459,7 +459,8 @@ fun WordbookApp(
                 if (q.isEmpty()) return@filter true
                 val hay = buildString {
                     append(e.word).append(' ')
-                    append(e.meaning).append(' ')
+                    e.allMeanings.forEach { append(it).append(' ') }
+                    e.prepositions.forEach { append(it).append(' ') }
                     append(e.example).append(' ')
                     e.forms?.let {
                         append(it.noun).append(' ').append(it.verb).append(' ')
@@ -583,15 +584,22 @@ fun WordbookApp(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
+                            var useShortTitle by remember { mutableStateOf(false) }
                             Text(
-                                text = "Minevra Wordbook",
+                                text = if (useShortTitle) "Wordbook" else "Minevra Wordbook",
                                 fontFamily = FontFamily.Serif,
                                 fontSize = 21.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = c.ink,
                                 letterSpacing = (-0.4).sp,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { result ->
+                                    if (!useShortTitle && result.hasVisualOverflow) {
+                                        useShortTitle = true
+                                    }
+                                },
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             Box(

@@ -56,6 +56,11 @@ data class WordForms(
 ) {
     val hasAny: Boolean
         get() = noun.isNotBlank() || verb.isNotBlank() || adjective.isNotBlank() || adverb.isNotBlank()
+
+    companion object {
+        fun splitValues(raw: String): List<String> =
+            raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    }
 }
 
 data class IrregularForms(
@@ -79,6 +84,8 @@ data class WordEntry(
     val phrasalTag: String = "",
     val irregular: IrregularForms? = null,
     val meaning: String = "",
+    val meanings: List<String> = emptyList(),
+    val prepositions: List<String> = emptyList(),
     val example: String = "",
     val synonyms: List<String> = emptyList(),
     val antonyms: List<String> = emptyList(),
@@ -93,6 +100,16 @@ data class WordEntry(
 
     val normalizedKey: String
         get() = displayHeadword.trim().lowercase()
+
+    val allMeanings: List<String>
+        get() = when {
+            meanings.isNotEmpty() -> meanings.map { it.trim() }.filter { it.isNotEmpty() }
+            meaning.isNotBlank() -> listOf(meaning.trim())
+            else -> emptyList()
+        }
+
+    val primaryMeaning: String
+        get() = allMeanings.firstOrNull().orEmpty()
 }
 
 data class PhrasalVerbItem(

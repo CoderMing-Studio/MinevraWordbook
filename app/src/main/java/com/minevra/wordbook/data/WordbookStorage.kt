@@ -72,7 +72,7 @@ class WordbookStorage(context: Context) {
     fun exportBackupJson(tags: List<TagItem>, entries: List<WordEntry>): String {
         val root = JSONObject().apply {
             put("app", "Minevra Wordbook")
-            put("version", 2)
+            put("version", 3)
             put("exportedAt", System.currentTimeMillis())
             put("tags", tagsToJson(tags))
             put("entries", entriesToJson(entries))
@@ -122,6 +122,7 @@ class WordbookStorage(context: Context) {
 
     private fun entriesToJson(entries: List<WordEntry>): JSONArray = JSONArray().apply {
         for (e in entries) {
+            val resolvedMeanings = e.allMeanings
             put(JSONObject().apply {
                 put("id", e.id)
                 put("type", e.type.key)
@@ -143,7 +144,9 @@ class WordbookStorage(context: Context) {
                         put("v3", e.irregular.v3)
                     })
                 }
-                put("meaning", e.meaning)
+                put("meaning", resolvedMeanings.firstOrNull().orEmpty())
+                put("meanings", JSONArray(resolvedMeanings))
+                put("prepositions", JSONArray(e.prepositions))
                 put("example", e.example)
                 put("synonyms", JSONArray(e.synonyms))
                 put("antonyms", JSONArray(e.antonyms))
@@ -157,7 +160,6 @@ class WordbookStorage(context: Context) {
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
 
-            // Seamless migration from legacy folderId to multi tagIds
             val tagIds = ArrayList<String>()
             val tagArr = obj.optJSONArray("tagIds")
             if (tagArr != null) {
@@ -188,6 +190,16 @@ class WordbookStorage(context: Context) {
                     v3 = it.optString("v3", "")
                 )
             }
+            val legacyMeaning = obj.optString("meaning", "").trim()
+            val meaningsArr = parseStringArray(obj.optJSONArray("meanings"))
+            val resolvedMeanings = if (meaningsArr.isNotEmpty()) {
+                meaningsArr
+            } else if (legacyMeaning.isNotEmpty()) {
+                listOf(legacyMeaning)
+            } else {
+                emptyList()
+            }
+            val preps = parseStringArray(obj.optJSONArray("prepositions"))
             val syns = parseStringArray(obj.optJSONArray("synonyms"))
             val ants = parseStringArray(obj.optJSONArray("antonyms"))
 
@@ -200,7 +212,9 @@ class WordbookStorage(context: Context) {
                     forms = forms,
                     phrasalTag = obj.optString("phrasalTag", ""),
                     irregular = irreg,
-                    meaning = obj.optString("meaning", ""),
+                    meaning = resolvedMeanings.firstOrNull().orEmpty(),
+                    meanings = resolvedMeanings,
+                    prepositions = preps,
                     example = obj.optString("example", ""),
                     synonyms = syns,
                     antonyms = ants,
