@@ -51,7 +51,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
@@ -82,6 +86,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +96,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -107,12 +113,14 @@ import com.minevra.wordbook.data.DictionaryEngine
 import com.minevra.wordbook.data.EntryType
 import com.minevra.wordbook.data.InstalledAiApp
 import com.minevra.wordbook.data.IrregularForms
+import com.minevra.wordbook.data.OnlineWordLookup
 import com.minevra.wordbook.data.SetupUiState
 import com.minevra.wordbook.data.SortMode
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordData
 import com.minevra.wordbook.data.WordEntry
 import com.minevra.wordbook.data.WordForms
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
 /* ===================== FIRST-LAUNCH SETUP SCREEN ===================== */
@@ -657,6 +665,7 @@ fun EntryViewSheet(
     onDismiss: () -> Unit
 ) {
     val c = LocalWordbookColors.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -735,6 +744,21 @@ fun EntryViewSheet(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSpeak(headword)
+                            }
+                        )
+                        SmallIconButton(
+                            icon = Icons.Rounded.Public,
+                            contentDescription = "Search Web",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                try {
+                                    val url = "https://www.google.com/search?q=" + Uri.encode(headword)
+                                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(browserIntent)
+                                } catch (_: Exception) {
+                                }
                             }
                         )
                         SmallIconButton(
@@ -1811,6 +1835,8 @@ fun EntryBottomSheet(
 ) {
     val c = LocalWordbookColors.current
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var isFetchingOnline by remember { mutableStateOf(false) }
 
     var entryType by remember { mutableStateOf(EntryType.WORD) }
     val selectedTagIds = remember { mutableStateListOf<String>() }
@@ -2370,6 +2396,76 @@ fun EntryBottomSheet(
                                 onOpen = { dup -> onOpenExisting(dup) }
                             )
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(c.bgSoft)
+                            .border(1.dp, c.border, RoundedCornerShape(12.dp))
+                            .clickable(enabled = !isFetchingOnline) {
+                                val targetWord = when (entryType) {
+                                    EntryType.WORD -> wordText.trim()
+                                    EntryType.PHRASAL -> phrasalText.trim()
+                                    EntryType.IRREGULAR -> irregV1.trim().ifEmpty { irregV2.trim().ifEmpty { irregV3.trim() } }
+                                }
+                                if (targetWord.isEmpty()) {
+                                    onShowToast("Enter a word first")
+                                    return@clickable
+                                }
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isFetchingOnline = true
+                                scope.launch {
+                                    val result = OnlineWordLookup.fetch(targetWord)
+                                    isFetchingOnline = false
+                                    result.onSuccess { data ->
+                                        if (data.meanings.isNotEmpty()) {
+                                            val hasExisting = meaningInputs.any { it.isNotBlank() }
+                                            if (!hasExisting) {
+                                                meaningInputs.clear()
+                                                meaningInputs.addAll(data.meanings)
+                                            } else {
+                                                val existingSet = meaningInputs.map { it.trim().lowercase() }.toSet()
+                                                data.meanings.forEach { m ->
+                                                    if (m.trim().lowercase() !in existingSet) {
+                                                        meaningInputs.add(m)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (data.example.isNotBlank() && exampleText.isBlank()) {
+                                            exampleText = data.example
+                                        }
+                                        data.synonyms.forEach { s ->
+                                            if (s !in synonyms) synonyms.add(s)
+                                        }
+                                        data.antonyms.forEach { a ->
+                                            if (a !in antonyms) antonyms.add(a)
+                                        }
+                                        onShowToast("Fetched details for "$targetWord"")
+                                    }.onFailure { err ->
+                                        onShowToast(err.message ?: "Online lookup failed")
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 13.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDownload,
+                            contentDescription = null,
+                            tint = c.ink,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = if (isFetchingOnline) "Fetching from online dictionary..." else "Auto-fill Meaning, Example & Syn/Ant Online",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = c.ink
+                        )
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
