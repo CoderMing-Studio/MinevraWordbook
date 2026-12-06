@@ -74,6 +74,10 @@ import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.AiBatchMode
 import com.minevra.wordbook.data.AiLauncher
 import com.minevra.wordbook.data.DictionaryEngine
+import android.provider.OpenableColumns
+import com.minevra.wordbook.data.ImportHistoryItem
+import com.minevra.wordbook.data.ImportManager
+import com.minevra.wordbook.data.ImportPreviewData
 import com.minevra.wordbook.data.IncomingTextRequest
 import com.minevra.wordbook.data.InstalledAiApp
 import com.minevra.wordbook.data.MarkdownCodec
@@ -158,6 +162,9 @@ fun WordbookApp(
     var editingTag by remember { mutableStateOf<TagItem?>(null) }
 
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showImportCenter by remember { mutableStateOf(false) }
+    var importHistory by remember { mutableStateOf(ImportManager.loadHistory(context)) }
+    var importPreview by remember { mutableStateOf<ImportPreviewData?>(null) }
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var toastNonce by remember { mutableIntStateOf(0) }
@@ -256,6 +263,7 @@ fun WordbookApp(
     LaunchedEffect(incomingTextRequest?.id) {
         val req = incomingTextRequest ?: return@LaunchedEffect
         viewingEntry = null
+        showImportCenter ||
         showSettingsDialog = false
         showSortDialog = false
         showTagDialog = false
@@ -296,25 +304,41 @@ fun WordbookApp(
         }
     }
 
+    fun resolveFileName(uri: android.net.Uri, fallback: String): String {
+        return try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+            } ?: fallback
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            val fileName = resolveFileName(uri, "backup.json")
             scope.launch(Dispatchers.IO) {
-                val parsed = try {
+                val preview = try {
                     val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    if (raw != null) storage.importBackupJson(raw) else null
+                    if (raw != null) {
+                        ImportManager.prepareJsonPreview(
+                            fileName = fileName,
+                            rawJson = raw,
+                            existingTags = tags,
+                            existingEntries = entries,
+                            storage = storage
+                        )
+                    } else null
                 } catch (_: Exception) {
                     null
                 }
                 withContext(Dispatchers.Main) {
-                    if (parsed != null) {
-                        tags = parsed.first
-                        entries = parsed.second
-                        storage.saveTags(tags)
-                        storage.saveEntries(entries)
-                        showSettingsDialog = false
-                        showToast("Imported ${entries.size} entries")
+                    if (preview != null) {
+                        importPreview = preview
+                        showImportCenter = true
                     } else {
                         showToast("Invalid backup file")
                     }
@@ -349,43 +373,26 @@ fun WordbookApp(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            val fileName = resolveFileName(uri, "wordbook.md")
             scope.launch(Dispatchers.IO) {
-                val result = try {
+                val preview = try {
                     val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                     if (raw != null) {
-                        MarkdownCodec.importMarkdown(
+                        ImportManager.prepareMarkdownPreview(
+                            fileName = fileName,
                             rawMarkdown = raw,
                             existingTags = tags,
                             existingEntries = entries,
                             dictionaryEngine = dictionaryEngine
                         )
-                    } else {
-                        null
-                    }
+                    } else null
                 } catch (_: Exception) {
                     null
                 }
                 withContext(Dispatchers.Main) {
-                    if (result != null) {
-                        if (result.importedEntries.isNotEmpty()) {
-                            tags = result.updatedTags
-                            entries = result.importedEntries + entries
-                            storage.saveTags(tags)
-                            storage.saveEntries(entries)
-                            showSettingsDialog = false
-                            val addedCount = result.importedEntries.size
-                            val skipMsg = if (result.skippedDuplicates > 0) {
-                                " (${result.skippedDuplicates} duplicates skipped)"
-                            } else {
-                                ""
-                            }
-                            showToast("Imported $addedCount from Markdown$skipMsg")
-                        } else if (result.skippedDuplicates > 0) {
-                            showSettingsDialog = false
-                            showToast("All ${result.skippedDuplicates} words already exist")
-                        } else {
-                            showToast("No entries found in Markdown file")
-                        }
+                    if (preview != null) {
+                        importPreview = preview
+                        showImportCenter = true
                     } else {
                         showToast("Could not read Markdown file")
                     }
@@ -421,6 +428,10 @@ fun WordbookApp(
             }
             viewingEntry != null -> viewingEntry = null
             showTagDialog -> showTagDialog = false
+            showImportCenter -> {
+                if (importPreview != null) importPreview = null
+                else showImportCenter = false
+            }
             showSettingsDialog -> showSettingsDialog = false
             selectionMode -> selectedEntryIds = emptySet()
             searchQuery.isNotEmpty() -> searchQuery = ""
@@ -1177,7 +1188,9 @@ fun WordbookApp(
                 exportLauncher.launch("minevra-wordbook-backup-$stamp.json")
             },
             onImportBackup = {
-                importLauncher.launch(arrayOf("application/json", "*/*"))
+                showSettingsDialog = false
+                importPreview = null
+                showImportCenter = true
             },
             onExportMarkdown = {
                 if (entries.isEmpty()) {
@@ -1188,9 +1201,68 @@ fun WordbookApp(
                 }
             },
             onImportMarkdown = {
-                importMarkdownLauncher.launch(arrayOf("text/markdown", "text/plain", "text/*", "*/*"))
+                showSettingsDialog = false
+                importPreview = null
+                showImportCenter = true
             },
             onDismiss = { showSettingsDialog = false }
+        )
+
+        // Import Center, Recent Uploads & Conflict Resolution Sheet
+        ImportCenterSheet(
+            visible = showImportCenter,
+            history = importHistory,
+            previewData = importPreview,
+            onPickMarkdown = {
+                importMarkdownLauncher.launch(arrayOf("text/markdown", "text/plain", "text/*", "*/*"))
+            },
+            onPickJson = {
+                importLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            onClearPreview = { importPreview = null },
+            onConfirmImport = { selectedNewIds, selectedConflictIds ->
+                val data = importPreview ?: return@ImportCenterSheet
+                val chosenNew = data.newEntries.filter { it.id in selectedNewIds }
+                val conflictMap = data.exampleConflicts
+                    .filter { it.existingEntry.id in selectedConflictIds }
+                    .associateBy { it.existingEntry.id }
+
+                val updatedExisting = entries.map { e ->
+                    val conflict = conflictMap[e.id]
+                    if (conflict != null) {
+                        val mergedExample = if (e.example.isBlank()) {
+                            conflict.incomingExample
+                        } else {
+                            e.example.trim() + "
+" + conflict.incomingExample
+                        }
+                        e.copy(example = mergedExample, updatedAt = System.currentTimeMillis())
+                    } else {
+                        e
+                    }
+                }
+
+                tags = data.updatedTags
+                entries = chosenNew + updatedExisting
+                storage.saveTags(tags)
+                storage.saveEntries(entries)
+
+                importHistory = ImportManager.recordHistory(
+                    context = context,
+                    fileName = data.fileName,
+                    fileType = data.fileType,
+                    addedWords = chosenNew.map { it.displayHeadword },
+                    updatedWords = conflictMap.values.map { it.existingEntry.displayHeadword }
+                )
+
+                importPreview = null
+                showImportCenter = false
+                showToast("Imported ${chosenNew.size} new, updated ${conflictMap.size}")
+            },
+            onDismiss = {
+                importPreview = null
+                showImportCenter = false
+            }
         )
 
         // Snappy Toast Pill
