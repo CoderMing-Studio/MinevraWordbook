@@ -116,6 +116,7 @@ fun WordbookApp(
 
     var tags by remember { mutableStateOf(storage.loadTags()) }
     var entries by remember { mutableStateOf(storage.loadEntries()) }
+    var activePage by remember { mutableIntStateOf(0) }
     var activeTagId by remember { mutableStateOf("all") }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -413,7 +414,7 @@ fun WordbookApp(
         showImportCenter ||
         showSettingsDialog
 
-    BackHandler(enabled = anyOverlayOpen || selectionMode || searchQuery.isNotEmpty() || activeTagId != "all") {
+    BackHandler(enabled = anyOverlayOpen || selectionMode || activePage == 1 || searchQuery.isNotEmpty() || activeTagId != "all") {
         when {
             pendingAiPrompt != null -> pendingAiPrompt = null
             showAiBatchModeDialog -> showAiBatchModeDialog = false
@@ -435,6 +436,7 @@ fun WordbookApp(
             }
             showSettingsDialog -> showSettingsDialog = false
             selectionMode -> selectedEntryIds = emptySet()
+            activePage == 1 -> activePage = 0
             searchQuery.isNotEmpty() -> searchQuery = ""
             activeTagId != "all" -> activeTagId = "all"
         }
@@ -512,6 +514,30 @@ fun WordbookApp(
             .fillMaxSize()
             .background(c.bg)
     ) {
+        if (activePage == 1) {
+            VocabListsPage(
+                existingEntries = entries,
+                dictionaryEngine = dictionaryEngine,
+                onAddEntries = { newItems, listTitle ->
+                    val existingSet = entries.map { it.normalizedKey }.toHashSet()
+                    val filteredNew = newItems.filter { it.normalizedKey !in existingSet }
+                    if (filteredNew.isNotEmpty()) {
+                        entries = filteredNew + entries
+                        storage.saveEntries(entries)
+                        showToast("Added ${filteredNew.size} words from $listTitle")
+                    } else {
+                        showToast("Selected words are already saved")
+                    }
+                },
+                onManualEditWord = { word ->
+                    viewingEntry = null
+                    editingEntry = null
+                    entryPrefillText = word
+                    showEntrySheet = true
+                },
+                onShowToast = ::showToast
+            )
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -885,7 +911,9 @@ fun WordbookApp(
             }
         }
 
-        // Bottom Dock: switches smoothly between normal dock and multi-select action dock
+        }
+
+        // Bottom Dock + 2-Dot Page Switcher aligned right above the dock
         AnimatedVisibility(
             visible = !selectionMode,
             enter = fadeIn(FastMotion.fastTween(100)) + slideInVertically(
@@ -898,23 +926,59 @@ fun WordbookApp(
             ),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            FloatingDock(
-                onNewWord = {
-                    viewingEntry = null
-                    editingEntry = null
-                    entryPrefillText = null
-                    showEntrySheet = true
-                },
-                onBulkExtract = {
-                    viewingEntry = null
-                    bulkExtractPrefill = null
-                    showBulkExtractSheet = true
-                },
-                onNewTag = {
-                    editingTag = null
-                    showTagDialog = true
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // 2-Dot Page Indicator (Dot 1 = Wordbook, Dot 2 = Categorized Lists)
+                Row(
+                    modifier = Modifier
+                        .then(if (activePage == 1) Modifier.navigationBarsPadding().padding(bottom = 18.dp) else Modifier)
+                        .clip(CircleShape)
+                        .background(c.bgElevated.copy(alpha = 0.92f))
+                        .border(1.dp, c.border, CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activePage = if (activePage == 0) 1 else 0
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (activePage == 0) c.accent else c.borderStrong)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (activePage == 1) c.accent else c.borderStrong)
+                    )
                 }
-            )
+
+                if (activePage == 0) {
+                    FloatingDock(
+                        onNewWord = {
+                            viewingEntry = null
+                            editingEntry = null
+                            entryPrefillText = null
+                            showEntrySheet = true
+                        },
+                        onBulkExtract = {
+                            viewingEntry = null
+                            bulkExtractPrefill = null
+                            showBulkExtractSheet = true
+                        },
+                        onNewTag = {
+                            editingTag = null
+                            showTagDialog = true
+                        }
+                    )
+                }
+            }
         }
 
         AnimatedVisibility(
