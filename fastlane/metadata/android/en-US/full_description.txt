@@ -1,0 +1,11 @@
+Minevra Wordbook is a free, ad-free, open-source English vocabulary notebook built natively with Kotlin and Jetpack Compose.
+
+Key Features:
+- 370,000+ offline English dictionary with instant suggestions and automatic word-form detection (noun, verb, adjective, adverb).
+- Support for Phrasal Verbs, Irregular Verbs (V1-V2-V3), Prepositions, multiple meanings, and multi-form variants.
+- One-tap online dictionary auto-fill and quick web search.
+- Categorized GitHub vocabulary lists with multi-select import.
+- Obsidian-compatible Markdown (.md) and JSON backup/restore with pre-import preview and selective example merging.
+- Bulk text word extractor and Android Share/Process Text integration.
+- Customizable Home Screen Widgets (Word of the Day & Wordbook Stats).
+- Offline Text-to-Speech pronunciation and AI study prompt launcher.

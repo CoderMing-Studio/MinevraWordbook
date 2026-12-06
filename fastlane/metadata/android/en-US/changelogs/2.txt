@@ -1,0 +1,6 @@
+- Added Prepositions, multiple meanings, and multi-form word variants.
+- Added one-tap online dictionary auto-fill and Search Web button.
+- Added Import Center with preview, history, and selective example updates.
+- Added categorized GitHub Vocabulary Lists with 2-dot page switcher.
+- Redesigned full-page Settings, Support, About, and Profile onboarding.
+- Added GitHub auto-update checker, post-update changelog, and home screen widgets.

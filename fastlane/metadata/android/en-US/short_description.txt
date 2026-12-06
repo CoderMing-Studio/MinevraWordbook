@@ -1,0 +1,1 @@
+Offline-first English vocabulary notebook with word forms, Markdown & widgets.
