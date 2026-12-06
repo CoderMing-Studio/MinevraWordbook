@@ -2443,7 +2443,7 @@ fun EntryBottomSheet(
                                         data.antonyms.forEach { a ->
                                             if (a !in antonyms) antonyms.add(a)
                                         }
-                                        onShowToast("Fetched details for "$targetWord"")
+                                        onShowToast("Fetched details for $targetWord")
                                     }.onFailure { err ->
                                         onShowToast(err.message ?: "Online lookup failed")
                                     }
