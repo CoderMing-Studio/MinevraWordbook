@@ -1,0 +1,72 @@
+package com.minevra.wordbook.data
+
+import android.content.Context
+
+data class UserProfile(
+    val name: String = "Learner",
+    val iconId: String = "book",
+    val onboardingDone: Boolean = false
+)
+
+data class ChangelogEntry(
+    val version: String,
+    val date: String,
+    val highlights: List<String>
+)
+
+object AppMetadata {
+    const val APP_FULL_NAME = "Minevra Wordbook"
+    const val DEVELOPER = "CoderMing"
+    const val WEBSITE_URL = "https://www.coderming.com/"
+    const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
+    const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
+    const val CURRENT_VERSION = "1.1.0"
+
+    val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.1.0",
+            date = "December 2026",
+            highlights = listOf(
+                "Added Prepositions field, multiple meanings, and multi-form support (e.g. satisfied, satisfying).",
+                "Added one-tap online dictionary auto-fill and Search Web button in word preview.",
+                "Added Import Center with recent uploads history, pre-import preview, and selective example updates.",
+                "Added categorized GitHub Vocabulary Lists page with 2-dot switcher above the floating dock.",
+                "Redesigned Settings, Support, About, and first-launch Profile setup screens."
+            )
+        ),
+        ChangelogEntry(
+            version = "1.0.0",
+            date = "November 2026",
+            highlights = listOf(
+                "Initial native Jetpack Compose release of Minevra Wordbook.",
+                "370,000+ offline English dictionary with automatic word-form detection.",
+                "Multi-tag filtering, AI prompt launcher, bulk text extraction, and Markdown/JSON backup."
+            )
+        )
+    )
+}
+
+object UserProfileStore {
+    private const val PREF_NAME = "minevra_wordbook_prefs"
+    private const val KEY_USER_NAME = "user_name_v1"
+    private const val KEY_USER_ICON = "user_icon_v1"
+    private const val KEY_ONBOARDING_DONE = "profile_onboarding_done_v1"
+
+    fun load(context: Context): UserProfile {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return UserProfile(
+            name = prefs.getString(KEY_USER_NAME, "Learner").orEmpty().ifBlank { "Learner" },
+            iconId = prefs.getString(KEY_USER_ICON, "book").orEmpty().ifBlank { "book" },
+            onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+        )
+    }
+
+    fun save(context: Context, profile: UserProfile) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_USER_NAME, profile.name.trim().ifBlank { "Learner" })
+            .putString(KEY_USER_ICON, profile.iconId)
+            .putBoolean(KEY_ONBOARDING_DONE, profile.onboardingDone)
+            .apply()
+    }
+}

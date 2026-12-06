@@ -1,0 +1,960 @@
+package com.minevra.wordbook.ui
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.minevra.wordbook.data.AppMetadata
+import com.minevra.wordbook.data.UserProfile
+import java.text.NumberFormat
+
+private enum class SettingsSubPage {
+    MAIN,
+    APPEARANCE,
+    PREFERENCES,
+    DATA,
+    SUPPORT,
+    ABOUT,
+    CHANGELOG
+}
+
+data class ProfileAvatarOption(
+    val id: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+val PROFILE_AVATAR_OPTIONS: List<ProfileAvatarOption> = listOf(
+    ProfileAvatarOption("book", "Book", Icons.Rounded.MenuBook),
+    ProfileAvatarOption("school", "Scholar", Icons.Rounded.School),
+    ProfileAvatarOption("brain", "Mind", Icons.Rounded.Psychology),
+    ProfileAvatarOption("rocket", "Rocket", Icons.Rounded.RocketLaunch),
+    ProfileAvatarOption("bolt", "Spark", Icons.Rounded.Bolt),
+    ProfileAvatarOption("explore", "Explore", Icons.Rounded.Explore),
+    ProfileAvatarOption("star", "Star", Icons.Rounded.Star),
+    ProfileAvatarOption("person", "Reader", Icons.Rounded.Person)
+)
+
+fun avatarIconFor(id: String): ImageVector =
+    PROFILE_AVATAR_OPTIONS.firstOrNull { it.id == id }?.icon ?: Icons.Rounded.MenuBook
+
+/* ===================== FIRST-LAUNCH / EDIT PROFILE OVERLAY ===================== */
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ProfileSetupOverlay(
+    visible: Boolean,
+    initialProfile: UserProfile,
+    isFirstLaunch: Boolean,
+    onSave: (UserProfile) -> Unit,
+    onDismiss: (() -> Unit)? = null
+) {
+    val c = LocalWordbookColors.current
+    val haptic = LocalHapticFeedback.current
+    var name by remember(visible, initialProfile) {
+        mutableStateOf(if (isFirstLaunch && initialProfile.name == "Learner") "" else initialProfile.name)
+    }
+    var selectedIcon by remember(visible, initialProfile) {
+        mutableStateOf(initialProfile.iconId)
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(FastMotion.fastTween(130)),
+        exit = fadeOut(FastMotion.fastTween(120))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(c.bg)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .ambientGlow(c.glowPrimary, cornerRadius = 99.dp, blurRadius = 20.dp)
+                        .clip(CircleShape)
+                        .background(c.accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = avatarIconFor(selectedIcon),
+                        contentDescription = null,
+                        tint = c.accentInk,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (isFirstLaunch) "Welcome to Wordbook" else "Edit Profile",
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.ink,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = if (isFirstLaunch) {
+                            "Choose your display name and an icon for your personal notebook."
+                        } else {
+                            "Update your display name and profile icon."
+                        },
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        color = c.inkSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "YOUR NAME",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.5.sp,
+                        color = c.inkMuted
+                    )
+                    WarmInputField(
+                        value = name,
+                        onValueChange = { if (it.length <= 28) name = it },
+                        placeholder = "e.g. Yahya, Alex, Reader..."
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "CHOOSE AN ICON",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.5.sp,
+                        color = c.inkMuted
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PROFILE_AVATAR_OPTIONS.forEach { opt ->
+                            val isPicked = opt.id == selectedIcon
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isPicked) c.accent else c.bgSoft)
+                                    .border(
+                                        if (isPicked) 1.5.dp else 1.dp,
+                                        if (isPicked) c.accent else c.border,
+                                        CircleShape
+                                    )
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedIcon = opt.id
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = opt.icon,
+                                    contentDescription = opt.label,
+                                    tint = if (isPicked) c.accentInk else c.inkSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!isFirstLaunch && onDismiss != null) {
+                        SecondaryPillButton(
+                            text = "Cancel",
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    PrimaryPillButton(
+                        text = if (isFirstLaunch) "Continue" else "Save Profile",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSave(
+                                UserProfile(
+                                    name = name.trim().ifBlank { "Learner" },
+                                    iconId = selectedIcon,
+                                    onboardingDone = true
+                                )
+                            )
+                        },
+                        modifier = Modifier.weight(1.3f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/* ===================== FULL-PAGE SETTINGS SCREEN ===================== */
+
+@Composable
+fun SettingsFullScreen(
+    visible: Boolean,
+    userProfile: UserProfile,
+    onUpdateProfile: (UserProfile) -> Unit,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    glowEnabled: Boolean,
+    onToggleGlow: (Boolean) -> Unit,
+    wordCount: Int,
+    isFullDict: Boolean,
+    savedEntriesCount: Int,
+    tagsCount: Int,
+    onRedownloadDict: () -> Unit,
+    onOpenImportCenter: () -> Unit,
+    onExportBackup: () -> Unit,
+    onExportMarkdown: () -> Unit,
+    onShowToast: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalWordbookColors.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+
+    var subPage by remember(visible) { mutableStateOf(SettingsSubPage.MAIN) }
+    var showEditProfile by remember(visible) { mutableStateOf(false) }
+
+    BackHandler(enabled = visible) {
+        when {
+            showEditProfile -> showEditProfile = false
+            subPage == SettingsSubPage.CHANGELOG -> subPage = SettingsSubPage.ABOUT
+            subPage != SettingsSubPage.MAIN -> subPage = SettingsSubPage.MAIN
+            else -> onDismiss()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(FastMotion.fastTween(110)) + slideInHorizontally(
+            initialOffsetX = { it / 5 },
+            animationSpec = FastMotion.snappySpring()
+        ),
+        exit = fadeOut(FastMotion.fastTween(100)) + slideOutHorizontally(
+            targetOffsetX = { it / 5 },
+            animationSpec = FastMotion.fastTween(110)
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(c.bg)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                // Top Header Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SmallIconButton(
+                        icon = Icons.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            when (subPage) {
+                                SettingsSubPage.MAIN -> onDismiss()
+                                SettingsSubPage.CHANGELOG -> subPage = SettingsSubPage.ABOUT
+                                else -> subPage = SettingsSubPage.MAIN
+                            }
+                        }
+                    )
+                    Text(
+                        text = when (subPage) {
+                            SettingsSubPage.MAIN -> "Settings"
+                            SettingsSubPage.APPEARANCE -> "Appearance"
+                            SettingsSubPage.PREFERENCES -> "Preferences"
+                            SettingsSubPage.DATA -> "Data & Backup"
+                            SettingsSubPage.SUPPORT -> "Support"
+                            SettingsSubPage.ABOUT -> "About this app"
+                            SettingsSubPage.CHANGELOG -> "Update Logs"
+                        },
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.ink
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    when (subPage) {
+                        SettingsSubPage.MAIN -> {
+                            // Top Profile Block (modeled after reference screenshot)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(78.dp)
+                                        .ambientGlow(c.glowPrimary, cornerRadius = 99.dp, blurRadius = 20.dp)
+                                        .clip(CircleShape)
+                                        .background(c.accent),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = avatarIconFor(userProfile.iconId),
+                                        contentDescription = null,
+                                        tint = c.accentInk,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
+                                Text(
+                                    text = userProfile.name,
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = c.ink
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(c.bgSoft)
+                                        .border(1.dp, c.border, CircleShape)
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            showEditProfile = true
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = "Edit profile",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = c.ink
+                                    )
+                                }
+                            }
+
+                            // Main grouped card: Appearance, Preferences, Data, Support
+                            SettingsCardGroup {
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Palette,
+                                    title = "Appearance",
+                                    trailingText = if (isDarkTheme) "Dark" else "Light",
+                                    onClick = { subPage = SettingsSubPage.APPEARANCE }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Tune,
+                                    title = "Preferences",
+                                    trailingText = if (isFullDict) "370k" else "Core",
+                                    onClick = { subPage = SettingsSubPage.PREFERENCES }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Storage,
+                                    title = "Data",
+                                    trailingText = "$savedEntriesCount words",
+                                    onClick = { subPage = SettingsSubPage.DATA }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Favorite,
+                                    title = "Support",
+                                    onClick = { subPage = SettingsSubPage.SUPPORT }
+                                )
+                            }
+
+                            // Separate About card
+                            SettingsCardGroup {
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Info,
+                                    title = "About this app",
+                                    trailingText = "v${AppMetadata.CURRENT_VERSION}",
+                                    onClick = { subPage = SettingsSubPage.ABOUT }
+                                )
+                            }
+                        }
+
+                        SettingsSubPage.APPEARANCE -> {
+                            SettingsCardGroup {
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.DarkMode,
+                                    title = "Dark Theme",
+                                    subtitle = "Warm monochrome dark surfaces",
+                                    checked = isDarkTheme,
+                                    onCheckedChange = { onToggleTheme() }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    title = "Glow Effects",
+                                    subtitle = "Soft ambient lighting on buttons & cards",
+                                    checked = glowEnabled,
+                                    onCheckedChange = onToggleGlow
+                                )
+                            }
+                        }
+
+                        SettingsSubPage.PREFERENCES -> {
+                            val formattedCount = remember(wordCount) {
+                                NumberFormat.getIntegerInstance().format(wordCount)
+                            }
+                            SettingsCardGroup {
+                                SettingsInfoRow("Offline Dictionary", "$formattedCount (${if (isFullDict) "Full" else "Core"})")
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsInfoRow("Saved Entries", savedEntriesCount.toString())
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsInfoRow("Tags", tagsCount.toString())
+                            }
+                            SettingsCardGroup {
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Refresh,
+                                    title = "Refresh Full 370k Dictionary",
+                                    onClick = onRedownloadDict
+                                )
+                            }
+                        }
+
+                        SettingsSubPage.DATA -> {
+                            SettingsCardGroup {
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Upload,
+                                    title = "Import & Recent Uploads",
+                                    onClick = onOpenImportCenter
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Download,
+                                    title = "Export Backup (JSON)",
+                                    onClick = onExportBackup
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Description,
+                                    title = "Export Markdown (.md)",
+                                    onClick = onExportMarkdown
+                                )
+                            }
+                        }
+
+                        SettingsSubPage.SUPPORT -> {
+                            Text(
+                                text = "REPORT A BUG OR ASK FOR A FEATURE",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+
+                            SettingsCardGroup {
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.PersonAdd,
+                                    title = "Share with a friend",
+                                    onClick = {
+                                        val shareText = "Check out Minevra Wordbook — a free, ad-free offline English vocabulary notebook by CoderMing: ${AppMetadata.GITHUB_REPO_URL}"
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, shareText)
+                                        }
+                                        context.startActivity(Intent.createChooser(send, "Share Minevra Wordbook"))
+                                    }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Star,
+                                    title = "View source & give a star",
+                                    onClick = { openUrl(context, AppMetadata.GITHUB_REPO_URL) }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Coffee,
+                                    title = "Buy me a coffee (Donate)",
+                                    onClick = {
+                                        onShowToast("Donate link coming soon — opening CoderMing")
+                                        openUrl(context, AppMetadata.WEBSITE_URL)
+                                    }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.BugReport,
+                                    title = "Report an issue",
+                                    onClick = { openUrl(context, AppMetadata.GITHUB_ISSUES_URL) }
+                                )
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(CircleShape)
+                                        .background(c.bgSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Coffee,
+                                        contentDescription = null,
+                                        tint = c.ink,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "Thanks for being here",
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = c.ink
+                                )
+                                Text(
+                                    text = "Minevra Wordbook is free, open-source, and always will be — with no ads and nothing hidden.",
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 20.sp,
+                                    color = c.inkSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "If it helps you grow your English vocabulary, a star on GitHub makes my day.",
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    color = c.inkMuted,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
+                        SettingsSubPage.ABOUT -> {
+                            SettingsCardGroup {
+                                SettingsInfoRow("App Name", AppMetadata.APP_FULL_NAME)
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsInfoRow("Developer", AppMetadata.DEVELOPER)
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsInfoRow("Version", AppMetadata.CURRENT_VERSION)
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsInfoRow("License", "Open Source (FOSS)")
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(c.bgElevated)
+                                    .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "ABOUT",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.5.sp,
+                                    letterSpacing = 0.5.sp,
+                                    color = c.inkMuted
+                                )
+                                Text(
+                                    text = "Minevra Wordbook is a fast, native, offline-first English vocabulary notebook developed by CoderMing. Designed for learners who want clean organization, word forms, Markdown sync, and distraction-free study.",
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 20.sp,
+                                    color = c.inkSecondary
+                                )
+                            }
+
+                            SettingsCardGroup {
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Language,
+                                    title = "Website",
+                                    trailingText = "coderming.com",
+                                    onClick = { openUrl(context, AppMetadata.WEBSITE_URL) }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Code,
+                                    title = "Open Source Repository",
+                                    trailingText = "GitHub",
+                                    onClick = { openUrl(context, AppMetadata.GITHUB_REPO_URL) }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.History,
+                                    title = "Update Logs",
+                                    trailingText = "All versions",
+                                    onClick = { subPage = SettingsSubPage.CHANGELOG }
+                                )
+                            }
+                        }
+
+                        SettingsSubPage.CHANGELOG -> {
+                            AppMetadata.CHANGELOG.forEach { log ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(c.bgElevated)
+                                        .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "v${log.version}",
+                                            fontFamily = FontFamily.Serif,
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = c.ink
+                                        )
+                                        Text(
+                                            text = log.date,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.sp,
+                                            color = c.inkMuted
+                                        )
+                                    }
+                                    HorizontalDivider(thickness = 1.dp, color = c.border)
+                                    log.highlights.forEach { line ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Text(
+                                                text = "•",
+                                                color = c.inkMuted,
+                                                fontSize = 14.sp
+                                            )
+                                            Text(
+                                                text = line,
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 19.5.sp,
+                                                color = c.inkSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+
+            ProfileSetupOverlay(
+                visible = showEditProfile,
+                initialProfile = userProfile,
+                isFirstLaunch = false,
+                onSave = { updated ->
+                    onUpdateProfile(updated)
+                    showEditProfile = false
+                    onShowToast("Profile updated")
+                },
+                onDismiss = { showEditProfile = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsCardGroup(content: @Composable () -> Unit) {
+    val c = LocalWordbookColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .ambientGlow(c.glowSubtle, cornerRadius = 18.dp, blurRadius = 10.dp, offsetY = 2.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(c.bgElevated)
+            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SettingsRowItem(
+    icon: ImageVector,
+    title: String,
+    trailingText: String? = null,
+    onClick: () -> Unit
+) {
+    val c = LocalWordbookColors.current
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.bgSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = c.ink,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = c.ink
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (!trailingText.isNullOrBlank()) {
+                Text(
+                    text = trailingText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = c.inkMuted
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = c.inkMuted,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val c = LocalWordbookColors.current
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.bgSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = c.ink,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = c.ink
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = c.inkMuted
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(it)
+            },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = c.accentInk,
+                checkedTrackColor = c.accent,
+                uncheckedThumbColor = c.inkMuted,
+                uncheckedTrackColor = c.bgSoft,
+                uncheckedBorderColor = c.borderStrong
+            )
+        )
+    }
+}
+
+@Composable
+private fun SettingsInfoRow(label: String, value: String) {
+    val c = LocalWordbookColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, fontSize = 14.5.sp, color = c.ink)
+        Text(
+            text = value,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.5.sp,
+            color = c.inkSecondary
+        )
+    }
+}
+
+private fun openUrl(context: Context, url: String) {
+    try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+    }
+}

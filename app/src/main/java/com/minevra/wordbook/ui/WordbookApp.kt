@@ -85,6 +85,7 @@ import com.minevra.wordbook.data.SetupUiState
 import com.minevra.wordbook.data.SortMode
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.TtsManager
+import com.minevra.wordbook.data.UserProfileStore
 import com.minevra.wordbook.data.WordEntry
 import com.minevra.wordbook.data.WordbookStorage
 import kotlinx.coroutines.Dispatchers
@@ -162,6 +163,7 @@ fun WordbookApp(
     var showTagDialog by remember { mutableStateOf(false) }
     var editingTag by remember { mutableStateOf<TagItem?>(null) }
 
+    var userProfile by remember { mutableStateOf(UserProfileStore.load(context)) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showImportCenter by remember { mutableStateOf(false) }
     var importHistory by remember { mutableStateOf(ImportManager.loadHistory(context)) }
@@ -1235,27 +1237,34 @@ fun WordbookApp(
             }
         )
 
-        // Settings & Glow Toggle Dialog
-        SettingsModalDialog(
+        // Full-Page Settings, Support, About & Changelog
+        SettingsFullScreen(
             visible = showSettingsDialog,
+            userProfile = userProfile,
+            onUpdateProfile = { updated ->
+                userProfile = updated
+                UserProfileStore.save(context, updated)
+            },
+            isDarkTheme = isDarkTheme,
+            onToggleTheme = onToggleTheme,
+            glowEnabled = glowEnabled,
+            onToggleGlow = onToggleGlow,
             wordCount = dictWordCount,
             isFullDict = dictIsFull,
             savedEntriesCount = entries.size,
             tagsCount = tags.size,
-            glowEnabled = glowEnabled,
-            onToggleGlow = onToggleGlow,
             onRedownloadDict = {
                 showSettingsDialog = false
                 startFullDownload()
             },
-            onExportBackup = {
-                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                exportLauncher.launch("minevra-wordbook-backup-$stamp.json")
-            },
-            onImportBackup = {
+            onOpenImportCenter = {
                 showSettingsDialog = false
                 importPreview = null
                 showImportCenter = true
+            },
+            onExportBackup = {
+                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                exportLauncher.launch("minevra-wordbook-backup-$stamp.json")
             },
             onExportMarkdown = {
                 if (entries.isEmpty()) {
@@ -1265,11 +1274,7 @@ fun WordbookApp(
                     exportMarkdownLauncher.launch("minevra-wordbook-$stamp.md")
                 }
             },
-            onImportMarkdown = {
-                showSettingsDialog = false
-                importPreview = null
-                showImportCenter = true
-            },
+            onShowToast = ::showToast,
             onDismiss = { showSettingsDialog = false }
         )
 
@@ -1373,6 +1378,18 @@ fun WordbookApp(
                     setupState = setupState.copy(visible = false)
                     showToast("Core offline dictionary ready")
                 }
+            }
+        )
+
+        // First-launch Profile Name & Icon Setup
+        ProfileSetupOverlay(
+            visible = !setupState.visible && !userProfile.onboardingDone,
+            initialProfile = userProfile,
+            isFirstLaunch = true,
+            onSave = { updated ->
+                userProfile = updated
+                UserProfileStore.save(context, updated)
+                showToast("Welcome, ${updated.name}!")
             }
         )
     }
