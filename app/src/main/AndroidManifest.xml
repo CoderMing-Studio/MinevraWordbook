@@ -74,5 +74,39 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MinevraWordbook">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".widget.WordOfDayWidgetProvider"
+            android:exported="true"
+            android:label="Word of the Day">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.minevra.wordbook.widget.ACTION_NEXT_WORD" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_word_of_day_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WordbookStatsWidgetProvider"
+            android:exported="true"
+            android:label="Wordbook Stats">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_wordbook_stats_info" />
+        </receiver>
+
     </application>
 </manifest>

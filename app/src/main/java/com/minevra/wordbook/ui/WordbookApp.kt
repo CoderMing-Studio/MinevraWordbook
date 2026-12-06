@@ -85,7 +85,10 @@ import com.minevra.wordbook.data.SetupUiState
 import com.minevra.wordbook.data.SortMode
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.TtsManager
+import com.minevra.wordbook.data.AppUpdateInfo
+import com.minevra.wordbook.data.UpdateChecker
 import com.minevra.wordbook.data.UserProfileStore
+import com.minevra.wordbook.widget.WidgetPrefs
 import com.minevra.wordbook.data.WordEntry
 import com.minevra.wordbook.data.WordbookStorage
 import kotlinx.coroutines.Dispatchers
@@ -165,6 +168,8 @@ fun WordbookApp(
 
     var userProfile by remember { mutableStateOf(UserProfileStore.load(context)) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var showWhatsNew by remember { mutableStateOf(false) }
     var showImportCenter by remember { mutableStateOf(false) }
     var importHistory by remember { mutableStateOf(ImportManager.loadHistory(context)) }
     var importPreview by remember { mutableStateOf<ImportPreviewData?>(null) }
@@ -247,6 +252,19 @@ fun WordbookApp(
                     showErrorActions = true
                 )
             }
+        }
+    }
+
+    // Check for GitHub Releases update & post-update What's New dialog
+    LaunchedEffect(Unit) {
+        if (UpdateChecker.shouldShowWhatsNew(context)) {
+            showWhatsNew = true
+        } else {
+            UpdateChecker.ensureVersionInitialized(context)
+        }
+        val update = UpdateChecker.checkLatestRelease()
+        if (update != null) {
+            availableUpdate = update
         }
     }
 
@@ -1058,6 +1076,7 @@ fun WordbookApp(
                     listOf(saved) + entries
                 }
                 storage.saveEntries(entries)
+                WidgetPrefs.refreshAllWidgets(context)
                 showEntrySheet = false
                 entryPrefillText = null
                 showToast(if (idx >= 0) "Entry updated" else "Saved to wordbook")
@@ -1378,6 +1397,21 @@ fun WordbookApp(
                     setupState = setupState.copy(visible = false)
                     showToast("Core offline dictionary ready")
                 }
+            }
+        )
+
+        // Auto-Update Dialog (GitHub Releases)
+        UpdateAvailableDialog(
+            updateInfo = availableUpdate,
+            onDismiss = { availableUpdate = null }
+        )
+
+        // Post-Update What's New Dialog
+        WhatsNewDialog(
+            visible = showWhatsNew,
+            onDismiss = {
+                UpdateChecker.markCurrentVersionSeen(context)
+                showWhatsNew = false
             }
         )
 
