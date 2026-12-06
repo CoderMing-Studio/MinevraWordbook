@@ -263,7 +263,7 @@ fun WordbookApp(
     LaunchedEffect(incomingTextRequest?.id) {
         val req = incomingTextRequest ?: return@LaunchedEffect
         viewingEntry = null
-        showImportCenter ||
+        showImportCenter = false
         showSettingsDialog = false
         showSortDialog = false
         showTagDialog = false
@@ -410,6 +410,7 @@ fun WordbookApp(
         viewingEntry != null ||
         showEntrySheet ||
         showTagDialog ||
+        showImportCenter ||
         showSettingsDialog
 
     BackHandler(enabled = anyOverlayOpen || selectionMode || searchQuery.isNotEmpty() || activeTagId != "all") {
@@ -1233,8 +1234,7 @@ fun WordbookApp(
                         val mergedExample = if (e.example.isBlank()) {
                             conflict.incomingExample
                         } else {
-                            e.example.trim() + "
-" + conflict.incomingExample
+                            e.example.trim() + "\n" + conflict.incomingExample
                         }
                         e.copy(example = mergedExample, updatedAt = System.currentTimeMillis())
                     } else {
