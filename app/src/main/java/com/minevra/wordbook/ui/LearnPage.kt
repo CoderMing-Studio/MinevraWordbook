@@ -77,6 +77,7 @@ private enum class LearnRoute {
     HUB,
     WORD_LIST,
     DYNAMIC_CARDS,
+    PRACTISE,
     KNOWN_UNKNOWN
 }
 
@@ -120,7 +121,7 @@ fun LearnPage(
                 unknownCount = entries.count { it.id in unknownIds },
                 onOpenWordList = { route = LearnRoute.WORD_LIST },
                 onOpenDynamicCards = { route = LearnRoute.DYNAMIC_CARDS },
-                onOpenPractise = { onShowToast("Practise — Aşama 3'te aktif olacak") },
+                onOpenPractise = { route = LearnRoute.PRACTISE },
                 onOpenKnownUnknown = { route = LearnRoute.KNOWN_UNKNOWN }
             )
 
@@ -140,6 +141,15 @@ fun LearnPage(
                 onSpeak = onSpeak,
                 onMarkKnown = onMarkKnown,
                 onMarkUnknown = onMarkUnknown,
+                onBack = { route = LearnRoute.HUB }
+            )
+
+            LearnRoute.PRACTISE -> PractiseScreen(
+                entries = entries,
+                tags = tags,
+                unknownIds = unknownIds,
+                onSpeak = onSpeak,
+                onShowToast = onShowToast,
                 onBack = { route = LearnRoute.HUB }
             )
 
