@@ -70,7 +70,8 @@ fun VocabListsPage(
     dictionaryEngine: DictionaryEngine,
     onAddEntries: (List<WordEntry>, String) -> Unit,
     onManualEditWord: (String) -> Unit,
-    onShowToast: (String) -> Unit
+    onShowToast: (String) -> Unit,
+    onBackToLearn: (() -> Unit)? = null
 ) {
     val c = LocalWordbookColors.current
     val context = LocalContext.current
@@ -150,14 +151,18 @@ fun VocabListsPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (activeList != null) {
+                if (activeList != null || onBackToLearn != null) {
                     SmallIconButton(
                         icon = Icons.Rounded.ArrowBack,
-                        contentDescription = "Back to lists",
+                        contentDescription = "Back",
                         onClick = {
                             if (!isImportingOnline) {
-                                activeList = null
-                                selectedWords.clear()
+                                if (activeList != null) {
+                                    activeList = null
+                                    selectedWords.clear()
+                                } else {
+                                    onBackToLearn?.invoke()
+                                }
                             }
                         }
                     )

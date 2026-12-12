@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,6 +92,7 @@ import com.minevra.wordbook.data.UpdateChecker
 import com.minevra.wordbook.data.UserProfileStore
 import com.minevra.wordbook.widget.WidgetPrefs
 import com.minevra.wordbook.data.WordEntry
+import com.minevra.wordbook.data.LearnProgressStore
 import com.minevra.wordbook.data.WordbookStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -120,7 +123,11 @@ fun WordbookApp(
 
     var tags by remember { mutableStateOf(storage.loadTags()) }
     var entries by remember { mutableStateOf(storage.loadEntries()) }
-    var activePage by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val activePage = pagerState.currentPage
+    var learnSubScreenOpen by remember { mutableStateOf(false) }
+    var knownWordIds by remember { mutableStateOf(LearnProgressStore.loadKnownIds(context)) }
+    var unknownWordIds by remember { mutableStateOf(LearnProgressStore.loadUnknownIds(context)) }
     var activeTagId by remember { mutableStateOf("all") }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -456,7 +463,7 @@ fun WordbookApp(
             }
             showSettingsDialog -> showSettingsDialog = false
             selectionMode -> selectedEntryIds = emptySet()
-            activePage == 1 -> activePage = 0
+            activePage == 1 -> scope.launch { pagerState.animateScrollToPage(0) }
             searchQuery.isNotEmpty() -> searchQuery = ""
             activeTagId != "all" -> activeTagId = "all"
         }
@@ -534,30 +541,55 @@ fun WordbookApp(
             .fillMaxSize()
             .background(c.bg)
     ) {
-        if (activePage == 1) {
-            VocabListsPage(
-                existingEntries = entries,
-                dictionaryEngine = dictionaryEngine,
-                onAddEntries = { newItems, listTitle ->
-                    val existingSet = entries.map { it.normalizedKey }.toHashSet()
-                    val filteredNew = newItems.filter { it.normalizedKey !in existingSet }
-                    if (filteredNew.isNotEmpty()) {
-                        entries = filteredNew + entries
-                        storage.saveEntries(entries)
-                        showToast("Added ${filteredNew.size} words from $listTitle")
-                    } else {
-                        showToast("Selected words are already saved")
-                    }
-                },
-                onManualEditWord = { word ->
-                    viewingEntry = null
-                    editingEntry = null
-                    entryPrefillText = word
-                    showEntrySheet = true
-                },
-                onShowToast = ::showToast
-            )
-        } else {
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = !selectionMode && !learnSubScreenOpen,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            if (page == 1) {
+                LearnPage(
+                    entries = entries,
+                    tags = tags,
+                    knownIds = knownWordIds,
+                    unknownIds = unknownWordIds,
+                    dictionaryEngine = dictionaryEngine,
+                    onSpeak = ::speakText,
+                    onMarkKnown = { id ->
+                        val (k, u) = LearnProgressStore.markKnown(context, id)
+                        knownWordIds = k
+                        unknownWordIds = u
+                    },
+                    onMarkUnknown = { id ->
+                        val (k, u) = LearnProgressStore.markUnknown(context, id)
+                        knownWordIds = k
+                        unknownWordIds = u
+                    },
+                    onClearStatus = { id ->
+                        val (k, u) = LearnProgressStore.clearStatus(context, id)
+                        knownWordIds = k
+                        unknownWordIds = u
+                    },
+                    onAddEntries = { newItems, listTitle ->
+                        val existingSet = entries.map { it.normalizedKey }.toHashSet()
+                        val filteredNew = newItems.filter { it.normalizedKey !in existingSet }
+                        if (filteredNew.isNotEmpty()) {
+                            entries = filteredNew + entries
+                            storage.saveEntries(entries)
+                            showToast("Added ${filteredNew.size} words from $listTitle")
+                        } else {
+                            showToast("Selected words are already saved")
+                        }
+                    },
+                    onManualEditWord = { word ->
+                        viewingEntry = null
+                        editingEntry = null
+                        entryPrefillText = word
+                        showEntrySheet = true
+                    },
+                    onSubScreenChanged = { open -> learnSubScreenOpen = open },
+                    onShowToast = ::showToast
+                )
+            } else {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -929,13 +961,13 @@ fun WordbookApp(
                     }
                 }
             }
+            }
         }
-
         }
 
         // Bottom Dock + 2-Dot Page Switcher aligned right above the dock
         AnimatedVisibility(
-            visible = !selectionMode,
+            visible = !selectionMode && !learnSubScreenOpen,
             enter = fadeIn(FastMotion.fastTween(100)) + slideInVertically(
                 initialOffsetY = { it / 2 },
                 animationSpec = FastMotion.snappySpring()
@@ -959,7 +991,7 @@ fun WordbookApp(
                         .border(1.dp, c.border, CircleShape)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            activePage = if (activePage == 0) 1 else 0
+                            scope.launch { pagerState.animateScrollToPage(if (activePage == 0) 1 else 0) }
                         }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
