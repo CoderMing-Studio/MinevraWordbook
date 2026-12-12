@@ -73,7 +73,8 @@ import kotlin.random.Random
 
 private enum class PractiseRoute {
     HUB,
-    FILLING_BLANKS
+    FILLING_BLANKS,
+    CORRECT_FORMS
 }
 
 @Composable
@@ -102,11 +103,19 @@ fun PractiseScreen(
             PractiseRoute.HUB -> PractiseHubScreen(
                 entries = entries,
                 onOpenFillingBlanks = { route = PractiseRoute.FILLING_BLANKS },
-                onOpenCorrectForms = { onShowToast("Correct Forms — Aşama 4'te aktif olacak") },
+                onOpenCorrectForms = { route = PractiseRoute.CORRECT_FORMS },
                 onBack = onBack
             )
 
             PractiseRoute.FILLING_BLANKS -> FillingBlanksFlow(
+                allEntries = entries,
+                tags = tags,
+                unknownIds = unknownIds,
+                onSpeak = onSpeak,
+                onBack = { route = PractiseRoute.HUB }
+            )
+
+            PractiseRoute.CORRECT_FORMS -> CorrectFormsFlow(
                 allEntries = entries,
                 tags = tags,
                 unknownIds = unknownIds,
