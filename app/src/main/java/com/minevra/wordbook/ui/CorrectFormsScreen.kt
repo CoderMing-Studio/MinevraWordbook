@@ -1,6 +1,5 @@
 package com.minevra.wordbook.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -683,16 +682,14 @@ private fun CorrectFormsSession(
                             )
                         }
                     } else {
-                        AnimatedVisibility(visible = true) {
-                            PrimaryPillButton(
-                                text = if (currentIndex == questions.lastIndex) "Finish" else "Next Word",
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    currentIndex++
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        PrimaryPillButton(
+                            text = if (currentIndex == questions.lastIndex) "Finish" else "Next Word",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentIndex++
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
