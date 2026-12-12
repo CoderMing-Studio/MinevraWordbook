@@ -20,9 +20,20 @@ object AppMetadata {
     const val WEBSITE_URL = "https://www.coderming.com/"
     const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
     const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
-    const val CURRENT_VERSION = "1.2.0"
+    const val CURRENT_VERSION = "1.2.1"
 
     val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.2.1",
+            date = "December 2026",
+            highlights = listOf(
+                "Docked the New Word bar inside Wordbook so it slides smoothly with the page.",
+                "Moved the 2-dot page indicator below the dock with a stationary liquid-glide transition.",
+                "Upgraded Learn page with a blue-purple glowing background and a liquid-glass cursive header.",
+                "Added smart 20-word Dynamic Cards sessions prioritizing unknown and unseen words with smooth card entrance animations.",
+                "Added dynamic green/red feedback panels and fluid spring animations to Filling Blanks and Correct Forms."
+            )
+        ),
         ChangelogEntry(
             version = "1.2.0",
             date = "December 2026",
