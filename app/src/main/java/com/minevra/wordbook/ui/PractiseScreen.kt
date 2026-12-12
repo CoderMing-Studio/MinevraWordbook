@@ -4,9 +4,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -43,6 +53,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -63,12 +75,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordData
 import com.minevra.wordbook.data.WordEntry
 import com.minevra.wordbook.data.WordForms
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 private enum class PractiseRoute {
@@ -95,7 +109,13 @@ fun PractiseScreen(
     AnimatedContent(
         targetState = route,
         transitionSpec = {
-            fadeIn(FastMotion.fastTween(130)) togetherWith fadeOut(FastMotion.fastTween(100))
+            if (targetState != PractiseRoute.HUB) {
+                (fadeIn(tween(200)) + slideInHorizontally(initialOffsetX = { it / 6 })) togetherWith
+                    fadeOut(tween(140))
+            } else {
+                fadeIn(tween(180)) togetherWith
+                    (fadeOut(tween(150)) + slideOutHorizontally(targetOffsetX = { it / 6 }))
+            }
         },
         label = "practiseRoute"
     ) { current ->
@@ -122,6 +142,107 @@ fun PractiseScreen(
                 onSpeak = onSpeak,
                 onBack = { route = PractiseRoute.HUB }
             )
+        }
+    }
+}
+
+/* ===================== SHARED DYNAMIC FEEDBACK PANEL ===================== */
+
+@Composable
+internal fun AnswerFeedbackActionPanel(
+    isCorrect: Boolean,
+    headline: String,
+    detail: String? = null,
+    buttonText: String,
+    onButtonClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val btnScale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 540f),
+        label = "fbBtnScale"
+    )
+
+    val topColor = if (isCorrect) Color(0xFF58CC02) else Color(0xFFFF595E)
+    val bottomColor = if (isCorrect) Color(0xFF46A302) else Color(0xFFD62828)
+    val depthColor = if (isCorrect) Color(0xFF367D00) else Color(0xFFA4161A)
+    val tintColor = if (isCorrect) Color(0xFF2E9E44) else Color(0xFFE05A47)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+            .background(tintColor.copy(alpha = 0.13f))
+            .border(
+                width = 1.dp,
+                color = tintColor.copy(alpha = 0.30f),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            )
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (isCorrect) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
+                contentDescription = null,
+                tint = tintColor,
+                modifier = Modifier.size(24.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = headline,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = tintColor
+                )
+                if (!detail.isNullOrBlank()) {
+                    Text(
+                        text = detail,
+                        fontSize = 13.sp,
+                        color = tintColor.copy(alpha = 0.88f)
+                    )
+                }
+            }
+        }
+
+        // 3D Duolingo-style vibrant Green/Red Action Button
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .scale(btnScale)
+                .clickable(interactionSource = interaction, indication = null) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onButtonClick()
+                }
+        ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(y = 4.dp)
+                    .clip(CircleShape)
+                    .background(depthColor)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset(y = if (pressed) 3.dp else 0.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(topColor, bottomColor)))
+                    .padding(vertical = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = buttonText,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
         }
     }
 }
@@ -234,10 +355,14 @@ private fun PractiseModeCard(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = FastMotion.snappySpring(),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 520f),
         label = "pracCardScale"
     )
-    val pressOffsetY = if (pressed) 4.dp else 0.dp
+    val pressOffsetY by animateFloatAsState(
+        targetValue = if (pressed) 4f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
+        label = "pracCardPressY"
+    )
 
     Box(
         modifier = Modifier
@@ -255,7 +380,7 @@ private fun PractiseModeCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset(y = pressOffsetY)
+                .offset(y = pressOffsetY.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(Brush.linearGradient(listOf(topColor, bottomColor)))
                 .padding(horizontal = 18.dp, vertical = 20.dp),
@@ -336,7 +461,6 @@ private fun buildFillBlankQuestion(
         ?.trim()
         ?: return null
 
-    // Candidate targets to blank out: headword + any saved forms
     val candidates = LinkedHashSet<String>()
     val headword = entry.displayHeadword.trim()
     if (headword.isNotEmpty()) candidates.add(headword)
@@ -352,7 +476,6 @@ private fun buildFillBlankQuestion(
         if (ir.v3.isNotBlank()) candidates.add(ir.v3.trim())
     }
 
-    // Try matching any candidate (including simple inflections like -s, -ed, -ing)
     var matchResult: MatchResult? = null
     for (cand in candidates.sortedByDescending { it.length }) {
         val escaped = Regex.escape(cand)
@@ -369,7 +492,6 @@ private fun buildFillBlankQuestion(
     val before = firstExampleLine.substring(0, matched.range.first)
     val after = firstExampleLine.substring(matched.range.last + 1)
 
-    // Collect distinct other forms of the same word
     val otherForms = LinkedHashSet<String>()
     entry.forms?.let { f ->
         (WordForms.splitValues(f.noun) +
@@ -387,7 +509,6 @@ private fun buildFillBlankQuestion(
             .forEach { otherForms.add(it) }
     }
 
-    // Collect random words from user's wordbook (fallback to CORE_WORDS)
     val randomPool = allEntries
         .map { it.displayHeadword.trim() }
         .filter { it.isNotEmpty() && !it.equals(correctWord, ignoreCase = true) }
@@ -473,6 +594,36 @@ private fun FillingBlanksSession(
     var selectedOption by remember(questions, currentIndex) { mutableStateOf<String?>(null) }
     var correctCount by remember(questions) { mutableIntStateOf(0) }
 
+    val cardScale = remember { Animatable(1f) }
+    val shakeX = remember { Animatable(0f) }
+
+    val currentQ = questions.getOrNull(currentIndex)
+    val answered = selectedOption != null
+    val isCorrect = currentQ != null && selectedOption == currentQ.correctAnswer
+
+    // Dynamic reaction animations when user answers
+    LaunchedEffect(selectedOption) {
+        if (selectedOption != null) {
+            if (isCorrect) {
+                cardScale.snapTo(1f)
+                cardScale.animateTo(1.035f, spring(dampingRatio = 0.55f, stiffness = 700f))
+                cardScale.animateTo(1f, spring(dampingRatio = 0.70f, stiffness = 500f))
+            } else {
+                shakeX.snapTo(0f)
+                for (delta in listOf(-18f, 18f, -12f, 12f, -6f, 0f)) {
+                    shakeX.animateTo(delta, tween(42))
+                }
+            }
+        }
+    }
+
+    val targetProgress = if (questions.isEmpty()) 0f else currentIndex.toFloat() / questions.size.toFloat()
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 360f),
+        label = "fbProgress"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -529,7 +680,6 @@ private fun FillingBlanksSession(
             }
         }
 
-        val progress = if (questions.isEmpty()) 0f else currentIndex.toFloat() / questions.size.toFloat()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -540,7 +690,7 @@ private fun FillingBlanksSession(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                    .fillMaxWidth(animatedProgress)
                     .height(6.dp)
                     .clip(CircleShape)
                     .background(Brush.horizontalGradient(listOf(Color(0xFF00B4D8), Color(0xFF58CC02))))
@@ -572,71 +722,82 @@ private fun FillingBlanksSession(
                     SecondaryPillButton(text = "Back", onClick = onBackToPicker)
                 }
             }
-        } else {
-            val currentQ = questions.getOrNull(currentIndex)
-            if (currentQ == null) {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center
+        } else if (currentQ == null) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(c.bgElevated)
+                        .border(1.dp, c.border, RoundedCornerShape(24.dp))
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(c.bgElevated)
-                            .border(1.dp, c.border, RoundedCornerShape(24.dp))
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF58CC02).copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF58CC02).copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = Color(0xFF58CC02),
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                        Text(
-                            text = "Practice Complete!",
-                            fontFamily = FontFamily.Serif,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = "You answered $correctCount out of ${questions.size} sentences correctly.",
-                            fontSize = 14.sp,
-                            color = c.inkSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        PrimaryPillButton(
-                            text = "Practice Again",
-                            onClick = onRestart,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        SecondaryPillButton(
-                            text = "Choose Another Deck",
-                            icon = Icons.Rounded.Refresh,
-                            onClick = onBackToPicker,
-                            modifier = Modifier.fillMaxWidth()
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF58CC02),
+                            modifier = Modifier.size(34.dp)
                         )
                     }
+                    Text(
+                        text = "Practice Complete!",
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.ink
+                    )
+                    Text(
+                        text = "You answered $correctCount out of ${questions.size} sentences correctly.",
+                        fontSize = 14.sp,
+                        color = c.inkSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    PrimaryPillButton(
+                        text = "Practice Again",
+                        onClick = onRestart,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    SecondaryPillButton(
+                        text = "Choose Another Deck",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = onBackToPicker,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-            } else {
-                val answered = selectedOption != null
-                val isCorrect = selectedOption == currentQ.correctAnswer
+            }
+        } else {
+            AnimatedContent(
+                targetState = currentIndex,
+                transitionSpec = {
+                    (fadeIn(tween(220)) + slideInHorizontally(
+                        initialOffsetX = { it / 5 },
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
+                    ) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+                        (fadeOut(tween(140)) + slideOutHorizontally(targetOffsetX = { -it / 5 }))
+                },
+                modifier = Modifier.weight(1f),
+                label = "fbQuestionAnim"
+            ) { qIndex ->
+                val q = questions.getOrNull(qIndex) ?: return@AnimatedContent
+                val qAnswered = selectedOption != null
+                val qCorrect = selectedOption == q.correctAnswer
 
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -649,25 +810,39 @@ private fun FillingBlanksSession(
                         color = c.inkMuted
                     )
 
-                    // Sentence Card
+                    val sentenceBorder by animateColorAsState(
+                        targetValue = when {
+                            !qAnswered -> c.border
+                            qCorrect -> Color(0xFF2E9E44)
+                            else -> Color(0xFFE05A47)
+                        },
+                        animationSpec = tween(180),
+                        label = "sentenceBorder"
+                    )
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .offset { IntOffset(shakeX.value.roundToInt(), 0) }
+                            .graphicsLayer {
+                                scaleX = cardScale.value
+                                scaleY = cardScale.value
+                            }
                             .ambientGlow(c.glowSubtle, cornerRadius = 22.dp, blurRadius = 16.dp, offsetY = 3.dp)
                             .clip(RoundedCornerShape(22.dp))
                             .background(c.bgElevated)
-                            .border(1.dp, c.border, RoundedCornerShape(22.dp))
+                            .border(if (qAnswered) 2.dp else 1.dp, sentenceBorder, RoundedCornerShape(22.dp))
                             .padding(22.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        val blankDisplay = if (answered) currentQ.correctAnswer else "________"
+                        val blankDisplay = if (qAnswered) q.correctAnswer else "________"
                         val blankColor = when {
-                            !answered -> Color(0xFF0096C7)
-                            isCorrect -> Color(0xFF2E9E44)
+                            !qAnswered -> Color(0xFF0096C7)
+                            qCorrect -> Color(0xFF2E9E44)
                             else -> Color(0xFFE05A47)
                         }
                         val annotated = buildAnnotatedString {
-                            append(currentQ.sentenceBefore)
+                            append(q.sentenceBefore)
                             withStyle(
                                 SpanStyle(
                                     color = blankColor,
@@ -676,7 +851,7 @@ private fun FillingBlanksSession(
                             ) {
                                 append(blankDisplay)
                             }
-                            append(currentQ.sentenceAfter)
+                            append(q.sentenceAfter)
                         }
                         Text(
                             text = annotated,
@@ -686,21 +861,21 @@ private fun FillingBlanksSession(
                             color = c.ink
                         )
 
-                        if (currentQ.entry.primaryMeaning.isNotBlank()) {
+                        if (q.entry.primaryMeaning.isNotBlank()) {
                             HorizontalDivider(thickness = 1.dp, color = c.border)
                             Text(
-                                text = "Hint: ${currentQ.entry.primaryMeaning}",
+                                text = "Hint: ${q.entry.primaryMeaning}",
                                 fontSize = 13.sp,
                                 color = c.inkMuted
                             )
                         }
 
-                        if (answered) {
+                        if (qAnswered) {
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(c.bgSoft)
-                                    .clickable { onSpeak(currentQ.fullSentence) }
+                                    .clickable { onSpeak(q.fullSentence) }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -722,41 +897,47 @@ private fun FillingBlanksSession(
 
                     // 2 Choice Options
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        currentQ.options.forEach { option ->
+                        q.options.forEach { option ->
                             val isPicked = selectedOption == option
-                            val isRightOption = option == currentQ.correctAnswer
+                            val isRightOption = option == q.correctAnswer
 
                             val targetBg by animateColorAsState(
                                 targetValue = when {
-                                    !answered -> c.bgElevated
+                                    !qAnswered -> c.bgElevated
                                     isRightOption -> Color(0xFF2E9E44).copy(alpha = 0.16f)
                                     isPicked -> Color(0xFFE05A47).copy(alpha = 0.16f)
                                     else -> c.bgSoft
                                 },
-                                animationSpec = FastMotion.fastTween(120),
+                                animationSpec = tween(160),
                                 label = "optBg"
                             )
                             val targetBorder by animateColorAsState(
                                 targetValue = when {
-                                    !answered -> c.border
+                                    !qAnswered -> c.border
                                     isRightOption -> Color(0xFF2E9E44)
                                     isPicked -> Color(0xFFE05A47)
                                     else -> c.border
                                 },
-                                animationSpec = FastMotion.fastTween(120),
+                                animationSpec = tween(160),
                                 label = "optBorder"
+                            )
+                            val optScale by animateFloatAsState(
+                                targetValue = if (qAnswered && isPicked) 1.02f else 1f,
+                                animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+                                label = "optScale"
                             )
 
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .scale(optScale)
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(targetBg)
-                                    .border(if (answered && (isRightOption || isPicked)) 2.dp else 1.dp, targetBorder, RoundedCornerShape(18.dp))
-                                    .clickable(enabled = !answered) {
+                                    .border(if (qAnswered && (isRightOption || isPicked)) 2.dp else 1.dp, targetBorder, RoundedCornerShape(18.dp))
+                                    .clickable(enabled = !qAnswered) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         selectedOption = option
-                                        if (option == currentQ.correctAnswer) {
+                                        if (option == q.correctAnswer) {
                                             correctCount++
                                         }
                                     }
@@ -774,24 +955,24 @@ private fun FillingBlanksSession(
                         }
                     }
                 }
+            }
 
-                // Bottom Next Button
-                AnimatedVisibility(visible = answered) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 16.dp)
-                    ) {
-                        PrimaryPillButton(
-                            text = if (currentIndex == questions.lastIndex) "Finish" else "Next Sentence",
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentIndex++
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+            // Dynamic Green (correct) / Red (wrong) slide-up Next Button panel
+            AnimatedVisibility(
+                visible = answered,
+                enter = fadeIn(tween(160)) + slideInVertically(
+                    initialOffsetY = { it / 2 },
+                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 460f)
+                ),
+                exit = fadeOut(tween(100)) + slideOutVertically(targetOffsetY = { it / 2 })
+            ) {
+                AnswerFeedbackActionPanel(
+                    isCorrect = isCorrect,
+                    headline = if (isCorrect) "Correct!" else "Not quite",
+                    detail = if (isCorrect) "Great sentence completion" else "Correct word: ${currentQ.correctAnswer}",
+                    buttonText = if (currentIndex == questions.lastIndex) "Finish" else "Next Sentence",
+                    onButtonClick = { currentIndex++ }
+                )
             }
         }
     }

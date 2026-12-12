@@ -2,9 +2,16 @@ package com.minevra.wordbook.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -110,7 +118,18 @@ fun LearnPage(
     AnimatedContent(
         targetState = route,
         transitionSpec = {
-            fadeIn(FastMotion.fastTween(140)) togetherWith fadeOut(FastMotion.fastTween(110))
+            if (targetState != LearnRoute.HUB) {
+                (fadeIn(tween(220)) + slideInHorizontally(
+                    initialOffsetX = { it / 6 },
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f)
+                )) togetherWith (fadeOut(tween(160)) + scaleOut(targetScale = 0.97f, animationSpec = tween(160)))
+            } else {
+                (fadeIn(tween(200)) + scaleIn(initialScale = 0.97f, animationSpec = tween(200))) togetherWith
+                    (fadeOut(tween(160)) + slideOutHorizontally(
+                        targetOffsetX = { it / 6 },
+                        animationSpec = tween(160)
+                    ))
+            }
         },
         label = "learnRoute"
     ) { currentRoute ->
@@ -137,6 +156,7 @@ fun LearnPage(
             LearnRoute.DYNAMIC_CARDS -> DynamicCardsScreen(
                 entries = entries,
                 tags = tags,
+                knownIds = knownIds,
                 unknownIds = unknownIds,
                 onSpeak = onSpeak,
                 onMarkKnown = onMarkKnown,
@@ -180,64 +200,176 @@ private fun LearnHubScreen(
     val c = LocalWordbookColors.current
     val haptic = LocalHapticFeedback.current
 
-    val bgGradient = if (c.isDark) {
-        Brush.radialGradient(
+    // Rich blue-indigo-purple glowing background
+    val baseVerticalGradient = if (c.isDark) {
+        Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF1D3557).copy(alpha = 0.55f),
-                Color(0xFF1A1F36).copy(alpha = 0.35f),
+                Color(0xFF16133A),
+                Color(0xFF1A1742),
+                Color(0xFF131324),
                 c.bg
-            ),
-            center = Offset(500f, 180f),
-            radius = 950f
+            )
         )
     } else {
-        Brush.radialGradient(
+        Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF90E0EF).copy(alpha = 0.40f),
-                Color(0xFFCAF0F8).copy(alpha = 0.25f),
+                Color(0xFFE0E7FF),
+                Color(0xFFEDE9FE),
+                Color(0xFFF5F3FF),
                 c.bg
-            ),
-            center = Offset(500f, 180f),
-            radius = 950f
+            )
         )
     }
+
+    val topBlueGlow = Brush.radialGradient(
+        colors = listOf(
+            if (c.isDark) Color(0xFF3B82F6).copy(alpha = 0.42f) else Color(0xFF60A5FA).copy(alpha = 0.40f),
+            Color.Transparent
+        ),
+        center = Offset(220f, 160f),
+        radius = 760f
+    )
+
+    val topPurpleGlow = Brush.radialGradient(
+        colors = listOf(
+            if (c.isDark) Color(0xFF9333EA).copy(alpha = 0.44f) else Color(0xFFA855F7).copy(alpha = 0.34f),
+            Color.Transparent
+        ),
+        center = Offset(880f, 340f),
+        radius = 820f
+    )
+
+    val midIndigoGlow = Brush.radialGradient(
+        colors = listOf(
+            if (c.isDark) Color(0xFF4F46E5).copy(alpha = 0.28f) else Color(0xFF818CF8).copy(alpha = 0.24f),
+            Color.Transparent
+        ),
+        center = Offset(520f, 1100f),
+        radius = 900f
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(c.bg)
-            .background(bgGradient)
+            .background(baseVerticalGradient)
+            .background(topBlueGlow)
+            .background(topPurpleGlow)
+            .background(midIndigoGlow)
             .statusBarsPadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 110.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 104.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Liquid Glass Handwriting "Learn" Header (high readability)
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(top = 6.dp, bottom = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "LEARN",
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 8.sp,
-                    color = if (c.isDark) Color(0xFF00B4D8).copy(alpha = 0.45f) else Color(0xFF03045E).copy(alpha = 0.28f),
-                    modifier = Modifier.blur(12.dp)
+                // Soft blue-purple halo behind the liquid glass capsule
+                Box(
+                    modifier = Modifier
+                        .width(220.dp)
+                        .height(74.dp)
+                        .blur(26.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFF3B82F6).copy(alpha = if (c.isDark) 0.55f else 0.38f),
+                                    Color(0xFF9333EA).copy(alpha = if (c.isDark) 0.55f else 0.38f)
+                                )
+                            )
+                        )
                 )
-                Text(
-                    text = "LEARN",
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 8.sp,
-                    color = if (c.isDark) Color.White.copy(alpha = 0.78f) else Color(0xFF03045E).copy(alpha = 0.76f)
-                )
+
+                // Liquid glass translucent pill surface with specular border
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(32.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = if (c.isDark) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.18f),
+                                        Color(0xFF818CF8).copy(alpha = 0.10f),
+                                        Color.White.copy(alpha = 0.06f)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.72f),
+                                        Color(0xFFE0E7FF).copy(alpha = 0.48f),
+                                        Color.White.copy(alpha = 0.56f)
+                                    )
+                                }
+                            )
+                        )
+                        .border(
+                            width = 1.4.dp,
+                            brush = Brush.verticalGradient(
+                                colors = if (c.isDark) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.45f),
+                                        Color(0xFFC084FC).copy(alpha = 0.22f),
+                                        Color.White.copy(alpha = 0.12f)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.95f),
+                                        Color(0xFF818CF8).copy(alpha = 0.38f),
+                                        Color.White.copy(alpha = 0.65f)
+                                    )
+                                }
+                            ),
+                            shape = RoundedCornerShape(32.dp)
+                        )
+                        .padding(horizontal = 36.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Subtle glass depth glow under handwriting text
+                    Text(
+                        text = "Learn",
+                        style = TextStyle(
+                            fontFamily = FontFamily.Cursive,
+                            fontSize = 54.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.5.sp
+                        ),
+                        color = if (c.isDark) Color(0xFF60A5FA).copy(alpha = 0.55f) else Color(0xFF4F46E5).copy(alpha = 0.26f),
+                        modifier = Modifier.blur(8.dp)
+                    )
+                    // High-readability liquid glass translucent handwriting text
+                    Text(
+                        text = "Learn",
+                        style = TextStyle(
+                            fontFamily = FontFamily.Cursive,
+                            fontSize = 54.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.5.sp,
+                            brush = Brush.linearGradient(
+                                colors = if (c.isDark) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.94f),
+                                        Color(0xFFE0E7FF).copy(alpha = 0.84f),
+                                        Color(0xFFF3E8FF).copy(alpha = 0.90f)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color(0xFF1E1B4B).copy(alpha = 0.90f),
+                                        Color(0xFF3730A3).copy(alpha = 0.84f),
+                                        Color(0xFF581C87).copy(alpha = 0.88f)
+                                    )
+                                }
+                            )
+                        )
+                    )
+                }
             }
 
             DuolingoActionCard(
@@ -256,7 +388,7 @@ private fun LearnHubScreen(
 
             DuolingoActionCard(
                 title = "Dynamic Cards",
-                subtitle = "Swipe right if you know it, left to review again",
+                subtitle = "Smart 20-word sessions · Swipe right (known) or left",
                 badgeText = "$totalWords WORDS",
                 icon = Icons.Rounded.Style,
                 topColor = Color(0xFF1CB0F6),
@@ -313,11 +445,15 @@ private fun DuolingoActionCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = FastMotion.snappySpring(),
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 520f),
         label = "duoCardScale"
     )
-    val pressOffsetY = if (pressed) 4.dp else 0.dp
+    val pressOffsetY by animateFloatAsState(
+        targetValue = if (pressed) 4f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
+        label = "duoCardPressY"
+    )
 
     Box(
         modifier = Modifier
@@ -340,7 +476,7 @@ private fun DuolingoActionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset(y = pressOffsetY)
+                .offset(y = pressOffsetY.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(
                     Brush.linearGradient(
