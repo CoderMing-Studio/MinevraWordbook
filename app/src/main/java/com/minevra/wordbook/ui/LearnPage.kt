@@ -76,6 +76,7 @@ import com.minevra.wordbook.data.WordEntry
 private enum class LearnRoute {
     HUB,
     WORD_LIST,
+    DYNAMIC_CARDS,
     KNOWN_UNKNOWN
 }
 
@@ -118,7 +119,7 @@ fun LearnPage(
                 knownCount = entries.count { it.id in knownIds },
                 unknownCount = entries.count { it.id in unknownIds },
                 onOpenWordList = { route = LearnRoute.WORD_LIST },
-                onOpenDynamicCards = { onShowToast("Dynamic Cards — Aşama 2'de aktif olacak") },
+                onOpenDynamicCards = { route = LearnRoute.DYNAMIC_CARDS },
                 onOpenPractise = { onShowToast("Practise — Aşama 3'te aktif olacak") },
                 onOpenKnownUnknown = { route = LearnRoute.KNOWN_UNKNOWN }
             )
@@ -130,6 +131,16 @@ fun LearnPage(
                 onManualEditWord = onManualEditWord,
                 onShowToast = onShowToast,
                 onBackToLearn = { route = LearnRoute.HUB }
+            )
+
+            LearnRoute.DYNAMIC_CARDS -> DynamicCardsScreen(
+                entries = entries,
+                tags = tags,
+                unknownIds = unknownIds,
+                onSpeak = onSpeak,
+                onMarkKnown = onMarkKnown,
+                onMarkUnknown = onMarkUnknown,
+                onBack = { route = LearnRoute.HUB }
             )
 
             LearnRoute.KNOWN_UNKNOWN -> KnownUnknownScreen(
