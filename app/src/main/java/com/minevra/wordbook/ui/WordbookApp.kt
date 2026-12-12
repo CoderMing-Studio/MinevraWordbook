@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -590,6 +591,7 @@ fun WordbookApp(
                     onShowToast = ::showToast
                 )
             } else {
+                Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -911,7 +913,7 @@ fun WordbookApp(
                         start = 18.dp,
                         end = 18.dp,
                         top = 8.dp,
-                        bottom = 112.dp
+                        bottom = 144.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
@@ -962,74 +964,103 @@ fun WordbookApp(
                 }
             }
             }
-        }
+
+                    // FloatingDock anchored inside Wordbook page so it slides smoothly with the page
+                    AnimatedVisibility(
+                        visible = !selectionMode,
+                        enter = fadeIn(FastMotion.fastTween(120)) + slideInVertically(
+                            initialOffsetY = { it / 2 },
+                            animationSpec = FastMotion.snappySpring()
+                        ),
+                        exit = fadeOut(FastMotion.fastTween(90)) + slideOutVertically(
+                            targetOffsetY = { it / 2 },
+                            animationSpec = FastMotion.fastTween(90)
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 36.dp)
+                    ) {
+                        FloatingDock(
+                            onNewWord = {
+                                viewingEntry = null
+                                editingEntry = null
+                                entryPrefillText = null
+                                showEntrySheet = true
+                            },
+                            onBulkExtract = {
+                                viewingEntry = null
+                                bulkExtractPrefill = null
+                                showBulkExtractSheet = true
+                            },
+                            onNewTag = {
+                                editingTag = null
+                                showTagDialog = true
+                            }
+                        )
+                    }
+                }
+            }
         }
 
-        // Bottom Dock + 2-Dot Page Switcher aligned right above the dock
+        // Fixed 2-Dot Page Indicator below FloatingDock (stays stationary; inner dot smoothly glides & fills)
         AnimatedVisibility(
             visible = !selectionMode && !learnSubScreenOpen,
-            enter = fadeIn(FastMotion.fastTween(100)) + slideInVertically(
-                initialOffsetY = { it / 2 },
-                animationSpec = FastMotion.snappySpring()
-            ),
-            exit = fadeOut(FastMotion.fastTween(80)) + slideOutVertically(
-                targetOffsetY = { it / 2 },
-                animationSpec = FastMotion.fastTween(90)
-            ),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            enter = fadeIn(FastMotion.fastTween(120)),
+            exit = fadeOut(FastMotion.fastTween(90)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 14.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            val rawProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+            val dotSize = 9.dp
+            val dotSpacing = 11.dp
+            val step = dotSize + dotSpacing // 20.dp
+            val head = (rawProgress * 2f).coerceIn(0f, 1f)
+            val tail = ((rawProgress - 0.5f) * 2f).coerceIn(0f, 1f)
+            val indicatorOffset = step * tail
+            val indicatorWidth = dotSize + step * (head - tail)
+
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(c.bgElevated.copy(alpha = 0.92f))
+                    .border(1.dp, c.border, CircleShape)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        scope.launch { pagerState.animateScrollToPage(if (activePage == 0) 1 else 0) }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
-                // 2-Dot Page Indicator (Dot 1 = Wordbook, Dot 2 = Categorized Lists)
                 Row(
-                    modifier = Modifier
-                        .then(if (activePage == 1) Modifier.navigationBarsPadding().padding(bottom = 18.dp) else Modifier)
-                        .clip(CircleShape)
-                        .background(c.bgElevated.copy(alpha = 0.92f))
-                        .border(1.dp, c.border, CircleShape)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            scope.launch { pagerState.animateScrollToPage(if (activePage == 0) 1 else 0) }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(dotSpacing),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(dotSize)
                             .clip(CircleShape)
-                            .background(if (activePage == 0) c.accent else c.borderStrong)
+                            .background(c.bgSoft)
+                            .border(1.2.dp, c.borderStrong, CircleShape)
                     )
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(dotSize)
                             .clip(CircleShape)
-                            .background(if (activePage == 1) c.accent else c.borderStrong)
+                            .background(c.bgSoft)
+                            .border(1.2.dp, c.borderStrong, CircleShape)
                     )
                 }
 
-                if (activePage == 0) {
-                    FloatingDock(
-                        onNewWord = {
-                            viewingEntry = null
-                            editingEntry = null
-                            entryPrefillText = null
-                            showEntrySheet = true
-                        },
-                        onBulkExtract = {
-                            viewingEntry = null
-                            bulkExtractPrefill = null
-                            showBulkExtractSheet = true
-                        },
-                        onNewTag = {
-                            editingTag = null
-                            showTagDialog = true
-                        }
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(indicatorWidth)
+                        .height(dotSize)
+                        .clip(CircleShape)
+                        .background(c.accent)
+                )
             }
         }
 

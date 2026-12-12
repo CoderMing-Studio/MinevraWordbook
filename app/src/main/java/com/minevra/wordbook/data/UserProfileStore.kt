@@ -20,9 +20,18 @@ object AppMetadata {
     const val WEBSITE_URL = "https://www.coderming.com/"
     const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
     const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
-    const val CURRENT_VERSION = "1.2.1"
+    const val CURRENT_VERSION = "1.2.2"
 
     val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.2.2",
+            date = "December 2026",
+            highlights = listOf(
+                "Placed the 2-dot page indicator below the New Word dock and anchored the dock inside Wordbook so it slides smoothly with the page.",
+                "Replaced gray press ripple on Dynamic Cards with a subtle spring scale-up animation.",
+                "Fixed tap-to-reveal expand/collapse consistency on Dynamic Cards."
+            )
+        ),
         ChangelogEntry(
             version = "1.2.1",
             date = "December 2026",
