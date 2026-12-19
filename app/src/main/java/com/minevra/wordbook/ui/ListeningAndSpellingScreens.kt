@@ -734,7 +734,7 @@ private fun SpellingSessionScreen(
                 AnswerFeedbackActionPanel(
                     isCorrect = isCorrect,
                     headline = if (isCorrect) "Correct! +10 XP" else "Not quite",
-                    detail = if (isCorrect) "Spelled "$expected" perfectly" else "Correct spelling: $expected",
+                    detail = if (isCorrect) "Spelled $expected perfectly" else "Correct spelling: $expected",
                     buttonText = if (currentIndex == words.lastIndex) "Finish" else "Next Word",
                     onButtonClick = { currentIndex++ }
                 )
