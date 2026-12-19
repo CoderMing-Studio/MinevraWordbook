@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
@@ -197,6 +198,8 @@ fun WordbookApp(
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var toastNonce by remember { mutableIntStateOf(0) }
+    var xpPopupAmount by remember { mutableIntStateOf(0) }
+    var xpPopupNonce by remember { mutableIntStateOf(0) }
 
     fun showToast(msg: String) {
         toastMessage = msg
@@ -205,6 +208,13 @@ fun WordbookApp(
 
     fun speakText(text: String) {
         val ok = ttsManager.speak(text)
+        if (!ok) {
+            showToast("Offline speech engine is initializing...")
+        }
+    }
+
+    fun speakTextWithRate(text: String, rate: Float) {
+        val ok = ttsManager.speak(text, rate)
         if (!ok) {
             showToast("Offline speech engine is initializing...")
         }
@@ -238,6 +248,13 @@ fun WordbookApp(
         if (toastMessage != null) {
             delay(1800)
             toastMessage = null
+        }
+    }
+
+    LaunchedEffect(xpPopupNonce) {
+        if (xpPopupAmount > 0) {
+            delay(1100)
+            xpPopupAmount = 0
         }
     }
 
@@ -570,12 +587,15 @@ fun WordbookApp(
                     learnStats = learnStats,
                     dictionaryEngine = dictionaryEngine,
                     onSpeak = ::speakText,
+                    onSpeakWithRate = ::speakTextWithRate,
                     onMarkKnown = { id ->
                         val (k, u) = LearnProgressStore.markKnown(context, id)
                         knownWordIds = k
                         unknownWordIds = u
                         learnStats = LearnProgressStore.loadStats(context)
                         WidgetPrefs.refreshAllWidgets(context)
+                        xpPopupAmount = 10
+                        xpPopupNonce++
                     },
                     onMarkUnknown = { id ->
                         val (k, u) = LearnProgressStore.markUnknown(context, id)
@@ -1570,6 +1590,46 @@ fun WordbookApp(
                 showImportCenter = false
             }
         )
+
+        // Animated Floating +XP Popup
+        AnimatedVisibility(
+            visible = xpPopupAmount > 0,
+            enter = fadeIn(FastMotion.fastTween(140)) + slideInVertically(
+                initialOffsetY = { it / 2 },
+                animationSpec = FastMotion.snappySpring()
+            ),
+            exit = fadeOut(FastMotion.fastTween(220)) + slideOutVertically(
+                targetOffsetY = { -it },
+                animationSpec = FastMotion.fastTween(220)
+            ),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(androidx.compose.ui.graphics.Color(0xFF58CC02))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bolt,
+                    contentDescription = null,
+                    tint = androidx.compose.ui.graphics.Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "+$xpPopupAmount XP",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = androidx.compose.ui.graphics.Color.White
+                )
+            }
+        }
 
         // Snappy Toast Pill
         AnimatedVisibility(

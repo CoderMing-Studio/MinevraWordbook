@@ -30,7 +30,9 @@ object AppMetadata {
                 "Removed Burgundy theme and Learn background glow for a cleaner, calmer look.",
                 "Added separate Serif Headword Font selector and animated collapsible font pickers in Appearance.",
                 "Added smooth horizontal morph transition between Minevra Wordbook and Minevra Learn headers.",
-                "Updated daily streak to require 10 reviewed words per day and added optional one-tap Word Improvements for existing entries."
+                "Updated daily streak to require 10 reviewed words per day and added optional one-tap Word Improvements for existing entries.",
+                "Upgraded QWERTY keyboard with spring scale-up key press feedback and subtle letter highlights for the active word.",
+                "Upgraded Listening mode with speed controls (0.7x–1.2x), similar-word choices, and animated +10 XP popups."
             )
         ),
         ChangelogEntry(

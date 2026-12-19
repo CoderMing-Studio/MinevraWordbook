@@ -75,6 +75,47 @@ private data class ListeningQuestion(
     val options: List<String>
 )
 
+private fun levenshteinDistance(a: String, b: String): Int {
+    val s1 = a.lowercase()
+    val s2 = b.lowercase()
+    val dp = IntArray(s2.length + 1) { it }
+    for (i in 1..s1.length) {
+        var prev = dp[0]
+        dp[0] = i
+        for (j in 1..s2.length) {
+            val temp = dp[j]
+            val cost = if (s1[i - 1] == s2[j - 1]) 0 else 1
+            dp[j] = minOf(dp[j] + 1, dp[j - 1] + 1, prev + cost)
+            prev = temp
+        }
+    }
+    return dp[s2.length]
+}
+
+private fun pickSimilarDistractors(
+    correct: String,
+    userPool: List<String>
+): List<String> {
+    val target = correct.trim().lowercase()
+    val combined = (userPool + WordData.CORE_WORDS)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.equals(target, ignoreCase = true) }
+        .distinctBy { it.lowercase() }
+
+    val scored = combined.map { cand ->
+        val cLow = cand.lowercase()
+        val editDist = levenshteinDistance(target, cLow)
+        val sameFirst = if (cLow.firstOrNull() == target.firstOrNull()) 0 else 2
+        val sameLast = if (cLow.lastOrNull() == target.lastOrNull()) 0 else 1
+        val lenDiff = kotlin.math.abs(cLow.length - target.length)
+        val score = editDist * 3 + sameFirst * 2 + sameLast + lenDiff
+        cand to score
+    }.sortedBy { it.second }
+
+    // Take from the top 8 most similar candidates so it stays varied yet closely similar
+    return scored.take(8).map { it.first }.shuffled().take(3)
+}
+
 private fun buildListeningQuestions(
     selected: List<WordEntry>,
     allEntries: List<WordEntry>,
@@ -85,17 +126,7 @@ private fun buildListeningQuestions(
     return limited.mapIndexed { idx, entry ->
         val correct = entry.displayHeadword.trim()
         val isTyping = idx % 2 == 1
-        val distractors = pool
-            .filter { !it.equals(correct, ignoreCase = true) }
-            .shuffled()
-            .take(3)
-            .toMutableList()
-        while (distractors.size < 3) {
-            val fallback = WordData.CORE_WORDS.random()
-            if (!fallback.equals(correct, ignoreCase = true) && fallback !in distractors) {
-                distractors.add(fallback)
-            }
-        }
+        val distractors = pickSimilarDistractors(correct, pool)
         ListeningQuestion(
             entry = entry,
             isTyping = isTyping,
@@ -109,7 +140,7 @@ fun ListeningPracticeFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
     unknownIds: Set<String>,
-    onSpeak: (String) -> Unit,
+    onSpeakWithRate: (String, Float) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
     onBack: () -> Unit
@@ -139,7 +170,7 @@ fun ListeningPracticeFlow(
         ListeningSessionScreen(
             deckTitle = activeTitle.orEmpty(),
             questions = activeQuestions,
-            onSpeak = onSpeak,
+            onSpeakWithRate = onSpeakWithRate,
             onMarkKnown = onMarkKnown,
             onMarkUnknown = onMarkUnknown,
             onRestart = {
@@ -157,7 +188,7 @@ fun ListeningPracticeFlow(
 private fun ListeningSessionScreen(
     deckTitle: String,
     questions: List<ListeningQuestion>,
-    onSpeak: (String) -> Unit,
+    onSpeakWithRate: (String, Float) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
     onRestart: () -> Unit,
@@ -168,6 +199,7 @@ private fun ListeningSessionScreen(
 
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
     var score by remember(questions) { mutableIntStateOf(0) }
+    var speechRate by remember { mutableStateOf(0.95f) }
     var typedInput by remember(questions, currentIndex) { mutableStateOf("") }
     var pickedOption by remember(questions, currentIndex) { mutableStateOf<String?>(null) }
     var checked by remember(questions, currentIndex) { mutableStateOf(false) }
@@ -177,7 +209,7 @@ private fun ListeningSessionScreen(
 
     LaunchedEffect(currentIndex, questions) {
         if (currentQ != null) {
-            onSpeak(currentQ.entry.displayHeadword)
+            onSpeakWithRate(currentQ.entry.displayHeadword, speechRate)
         }
     }
 
@@ -285,25 +317,69 @@ private fun ListeningSessionScreen(
                     color = c.inkMuted
                 )
 
-                // Big Audio Button
-                Box(
+                // Clear Audio Replay Card + Speed Selector
+                Column(
                     modifier = Modifier
-                        .size(88.dp)
-                        .ambientGlow(c.glowPrimary, cornerRadius = 99.dp, blurRadius = 20.dp)
-                        .clip(CircleShape)
-                        .background(c.accent)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSpeak(currentQ.entry.displayHeadword)
-                        },
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(c.bgElevated)
+                        .border(1.dp, c.border, RoundedCornerShape(22.dp))
+                        .padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VolumeUp,
-                        contentDescription = "Play audio",
-                        tint = c.accentInk,
-                        modifier = Modifier.size(38.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .ambientGlow(c.glowPrimary, cornerRadius = 99.dp, blurRadius = 18.dp)
+                            .clip(CircleShape)
+                            .background(c.accent)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSpeakWithRate(currentQ.entry.displayHeadword, speechRate)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VolumeUp,
+                            contentDescription = "Play audio",
+                            tint = c.accentInk,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                    Text(
+                        text = "Tap to listen again",
+                        fontSize = 12.5.sp,
+                        color = c.inkMuted
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(0.70f to "0.7x", 0.90f to "0.9x", 1.0f to "1.0x", 1.2f to "1.2x").forEach { (r, lbl) ->
+                            val active = kotlin.math.abs(speechRate - r) < 0.04f
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) c.accent else c.bgSoft)
+                                    .border(1.dp, if (active) c.accent else c.border, CircleShape)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        speechRate = r
+                                        onSpeakWithRate(currentQ.entry.displayHeadword, r)
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (active) c.accentInk else c.inkSecondary
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (currentQ.isTyping) {
@@ -397,6 +473,7 @@ private fun ListeningSessionScreen(
 
             if (currentQ.isTyping && !checked) {
                 ThemeQwertyKeyboard(
+                    highlightedChars = currentQ.entry.displayHeadword.lowercase().toSet(),
                     onChar = { ch -> if (typedInput.length < 32) typedInput += ch },
                     onBackspace = { if (typedInput.isNotEmpty()) typedInput = typedInput.dropLast(1) },
                     onSpace = { if (typedInput.isNotEmpty() && !typedInput.endsWith(' ')) typedInput += ' ' },
@@ -708,6 +785,7 @@ private fun SpellingSessionScreen(
 
             if (!checked) {
                 ThemeQwertyKeyboard(
+                    highlightedChars = expected.lowercase().toSet(),
                     onChar = { ch -> if (typedInput.length < 32) typedInput += ch },
                     onBackspace = { if (typedInput.isNotEmpty()) typedInput = typedInput.dropLast(1) },
                     onSpace = { if (typedInput.isNotEmpty() && !typedInput.endsWith(' ')) typedInput += ' ' },

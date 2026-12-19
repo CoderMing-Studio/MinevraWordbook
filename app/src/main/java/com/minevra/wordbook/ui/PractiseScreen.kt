@@ -106,6 +106,7 @@ fun PractiseScreen(
     knownIds: Set<String> = emptySet(),
     unknownIds: Set<String>,
     onSpeak: (String) -> Unit,
+    onSpeakWithRate: (String, Float) -> Unit = { t, _ -> onSpeak(t) },
     onMarkKnown: (String) -> Unit = {},
     onMarkUnknown: (String) -> Unit = {},
     onShowToast: (String) -> Unit,
@@ -176,7 +177,7 @@ fun PractiseScreen(
                 allEntries = entries,
                 tags = tags,
                 unknownIds = unknownIds,
-                onSpeak = onSpeak,
+                onSpeakWithRate = onSpeakWithRate,
                 onMarkKnown = onMarkKnown,
                 onMarkUnknown = onMarkUnknown,
                 onBack = { route = PractiseRoute.HUB }

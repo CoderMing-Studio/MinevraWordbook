@@ -40,12 +40,13 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    fun speak(text: String): Boolean {
+    fun speak(text: String, rate: Float = 0.95f): Boolean {
         val clean = text.trim()
         if (clean.isEmpty()) return false
         val engine = tts ?: return false
         if (!isReady) return false
         return try {
+            engine.setSpeechRate(rate.coerceIn(0.5f, 1.5f))
             engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "minevra_tts_${System.currentTimeMillis()}")
             true
         } catch (_: Exception) {
