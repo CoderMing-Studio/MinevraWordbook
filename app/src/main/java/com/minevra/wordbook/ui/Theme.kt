@@ -4,9 +4,9 @@ import android.graphics.BlurMaskFilter
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -22,8 +22,91 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.minevra.wordbook.R
+
+enum class AppThemeOption(
+    val key: String,
+    val label: String,
+    val subtitle: String,
+    val isDark: Boolean,
+    val swatchPrimary: Color,
+    val swatchBg: Color
+) {
+    PURE_WHITE("pure_white", "Pure White", "Crisp bright white surfaces", false, Color(0xFF111827), Color(0xFFFFFFFF)),
+    WARM_PAPER("warm_paper", "Warm Paper", "Classic soft paper tone", false, Color(0xFF1D1C1A), Color(0xFFFAF9F5)),
+    DARK("dark", "Dark", "Warm monochrome dark surfaces", true, Color(0xFFF2F0E9), Color(0xFF191918)),
+    CORAL_PINK("coral_pink", "Coral Pink", "Soft blush with coral accents", false, Color(0xFFFF887A), Color(0xFFFFF3F1)),
+    BURGUNDY("burgundy", "Burgundy", "Deep wine dark theme", true, Color(0xFFB44446), Color(0xFF64242F));
+
+    companion object {
+        fun fromKey(key: String?): AppThemeOption =
+            entries.firstOrNull { it.key == key } ?: WARM_PAPER
+    }
+}
+
+enum class AppFontOption(
+    val key: String,
+    val label: String,
+    val sampleText: String
+) {
+    DEFAULT("default", "Default", "Aa Bb"),
+    LATO("lato", "Lato", "Aa Bb"),
+    NOTO_SANS("noto_sans", "Noto Sans", "Aa Bb"),
+    NOTO_SERIF("noto_serif", "Noto Serif", "Aa Bb"),
+    MONO("mono", "Mono", "Aa Bb");
+
+    fun toFontFamily(): FontFamily = when (this) {
+        DEFAULT -> FontFamily.Default
+        LATO -> FontFamily(
+            Font(R.font.lato_regular, FontWeight.Normal),
+            Font(R.font.lato_bold, FontWeight.Bold)
+        )
+        NOTO_SANS -> FontFamily(
+            Font(R.font.noto_sans_regular, FontWeight.Normal),
+            Font(R.font.noto_sans_bold, FontWeight.Bold)
+        )
+        NOTO_SERIF -> FontFamily(
+            Font(R.font.noto_serif_regular, FontWeight.Normal),
+            Font(R.font.noto_serif_bold, FontWeight.Bold)
+        )
+        MONO -> FontFamily(
+            Font(R.font.liberation_mono_regular, FontWeight.Normal),
+            Font(R.font.liberation_mono_bold, FontWeight.Bold)
+        )
+    }
+
+    companion object {
+        fun fromKey(key: String?): AppFontOption =
+            entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+object AppFontScale {
+    // Steps: -1 (Small), 0 (Default), 1 (Large), 2 (Extra Large)
+    fun labelFor(step: Int): String = when (step.coerceIn(-1, 2)) {
+        -1 -> "Small"
+        0 -> "Default"
+        1 -> "Large"
+        2 -> "Extra Large"
+        else -> "Default"
+    }
+
+    fun multiplierFor(step: Int): Float = when (step.coerceIn(-1, 2)) {
+        -1 -> 0.90f
+        0 -> 1.00f
+        1 -> 1.12f
+        2 -> 1.24f
+        else -> 1.00f
+    }
+}
 
 @Immutable
 data class WordbookColors(
@@ -44,6 +127,26 @@ data class WordbookColors(
     val glowSubtle: Color,
     val scrim: Color,
     val isDark: Boolean
+)
+
+val PureWhiteWordbookColors = WordbookColors(
+    bg = Color(0xFFFFFFFF),
+    bgElevated = Color(0xFFFFFFFF),
+    bgSoft = Color(0xFFF3F4F6),
+    bgHover = Color(0xFFE5E7EB),
+    ink = Color(0xFF111827),
+    inkSecondary = Color(0xFF4B5563),
+    inkMuted = Color(0xFF6B7280),
+    border = Color(0xFFE5E7EB),
+    borderStrong = Color(0xFFD1D5DB),
+    accent = Color(0xFF111827),
+    accentInk = Color(0xFFFFFFFF),
+    danger = Color(0xFFB91C1C),
+    dangerBg = Color(0xFFFEF2F2),
+    glowPrimary = Color(0x20111827),
+    glowSubtle = Color(0x124B5563),
+    scrim = Color(0x66000000),
+    isDark = false
 )
 
 val LightWordbookColors = WordbookColors(
@@ -86,8 +189,57 @@ val DarkWordbookColors = WordbookColors(
     isDark = true
 )
 
+val CoralPinkWordbookColors = WordbookColors(
+    bg = Color(0xFFFFF3F1),
+    bgElevated = Color(0xFFFFFFFF),
+    bgSoft = Color(0xFFFFE5E1),
+    bgHover = Color(0xFFFFD6CF),
+    ink = Color(0xFF3A1D1B),
+    inkSecondary = Color(0xFF7A4B47),
+    inkMuted = Color(0xFFA87672),
+    border = Color(0xFFF7D5D0),
+    borderStrong = Color(0xFFEEBCB5),
+    accent = Color(0xFFFF887A),
+    accentInk = Color(0xFFFFFFFF),
+    danger = Color(0xFFB91C1C),
+    dangerBg = Color(0xFFFFE4E6),
+    glowPrimary = Color(0x40FF887A),
+    glowSubtle = Color(0x24FF887A),
+    scrim = Color(0x663A1D1B),
+    isDark = false
+)
+
+val BurgundyWordbookColors = WordbookColors(
+    bg = Color(0xFF3C141B),
+    bgElevated = Color(0xFF4E1B24),
+    bgSoft = Color(0xFF64242F),
+    bgHover = Color(0xFF762C39),
+    ink = Color(0xFFFCEEEF),
+    inkSecondary = Color(0xFFE0BFC2),
+    inkMuted = Color(0xFFB98F93),
+    border = Color(0xFF722B37),
+    borderStrong = Color(0xFF8E3947),
+    accent = Color(0xFFB44446),
+    accentInk = Color(0xFFFFFFFF),
+    danger = Color(0xFFFF8E8E),
+    dangerBg = Color(0xFF5A1E24),
+    glowPrimary = Color(0x44B44446),
+    glowSubtle = Color(0x28B44446),
+    scrim = Color(0xAA1F080C),
+    isDark = true
+)
+
+fun colorsForTheme(option: AppThemeOption): WordbookColors = when (option) {
+    AppThemeOption.PURE_WHITE -> PureWhiteWordbookColors
+    AppThemeOption.WARM_PAPER -> LightWordbookColors
+    AppThemeOption.DARK -> DarkWordbookColors
+    AppThemeOption.CORAL_PINK -> CoralPinkWordbookColors
+    AppThemeOption.BURGUNDY -> BurgundyWordbookColors
+}
+
 val LocalWordbookColors = staticCompositionLocalOf { LightWordbookColors }
 val LocalGlowEnabled = staticCompositionLocalOf { true }
+val LocalAppFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 
 // Ultra-snappy Claude-inspired motion tokens
 object FastMotion {
@@ -109,12 +261,15 @@ object FastMotion {
 
 @Composable
 fun MinevraWordbookTheme(
-    darkTheme: Boolean,
-    glowEnabled: Boolean,
+    themeOption: AppThemeOption = AppThemeOption.WARM_PAPER,
+    darkTheme: Boolean = themeOption.isDark,
+    glowEnabled: Boolean = true,
+    fontOption: AppFontOption = AppFontOption.DEFAULT,
+    fontSizeStep: Int = 0,
     content: @Composable () -> Unit
 ) {
-    val target = if (darkTheme) DarkWordbookColors else LightWordbookColors
-    val spec = tween<Color>(durationMillis = 140, easing = FastOutSlowInEasing)
+    val target = colorsForTheme(themeOption)
+    val spec = tween<Color>(durationMillis = 160, easing = FastOutSlowInEasing)
 
     val bg by animateColorAsState(target.bg, spec, label = "bg")
     val bgElevated by animateColorAsState(target.bgElevated, spec, label = "bgElevated")
@@ -145,19 +300,30 @@ fun MinevraWordbookTheme(
         glowPrimary = target.glowPrimary,
         glowSubtle = target.glowSubtle,
         scrim = target.scrim,
-        isDark = darkTheme
+        isDark = target.isDark
     )
+
+    val baseDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = baseDensity.density,
+        fontScale = baseDensity.fontScale * AppFontScale.multiplierFor(fontSizeStep)
+    )
+    val fontFamily = fontOption.toFontFamily()
 
     CompositionLocalProvider(
         LocalWordbookColors provides colors,
-        LocalGlowEnabled provides glowEnabled
+        LocalGlowEnabled provides glowEnabled,
+        LocalAppFontFamily provides fontFamily,
+        LocalDensity provides scaledDensity
     ) {
-        content()
+        ProvideTextStyle(value = TextStyle(fontFamily = fontFamily)) {
+            content()
+        }
     }
 }
 
 /**
- * Soft warm-monochrome ambient glow that can be toggled cleanly ON/OFF in Settings.
+ * Soft ambient glow that can be toggled cleanly ON/OFF in Settings.
  */
 fun Modifier.ambientGlow(
     color: Color,
@@ -193,7 +359,6 @@ fun Modifier.ambientGlow(
                     )
                 }
             } else {
-                // Smooth layered fallback for Android 8.0 / 8.1
                 for (step in 3 downTo 1) {
                     val expand = (blurPx * 0.28f) * step
                     drawRoundRect(

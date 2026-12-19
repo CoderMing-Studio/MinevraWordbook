@@ -4,6 +4,19 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class TrashedEntry(
+    val entry: WordEntry,
+    val deletedAt: Long
+) {
+    val daysRemaining: Int
+        get() {
+            val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+            val expiresAt = deletedAt + thirtyDaysMs
+            val leftMs = (expiresAt - System.currentTimeMillis()).coerceAtLeast(0L)
+            return ((leftMs + 86_399_999L) / 86_400_000L).toInt().coerceIn(0, 30)
+        }
+}
+
 class WordbookStorage(context: Context) {
 
     private val prefs = context.getSharedPreferences("minevra_wordbook_prefs", Context.MODE_PRIVATE)
@@ -13,7 +26,12 @@ class WordbookStorage(context: Context) {
         private const val KEY_TAGS = "tags_json_v2"
         private const val KEY_ENTRIES = "entries_json_v1"
         private const val KEY_DARK_THEME = "dark_theme_v1"
+        private const val KEY_THEME_ID = "theme_id_v1"
+        private const val KEY_FONT_ID = "font_id_v1"
+        private const val KEY_FONT_SIZE_STEP = "font_size_step_v1"
         private const val KEY_GLOW_ENABLED = "glow_enabled_v1"
+        private const val KEY_TRASH = "trash_json_v1"
+        private const val THIRTY_DAYS_MS = 30L * 24L * 60L * 60L * 1000L
     }
 
     fun loadDarkTheme(defaultDark: Boolean): Boolean =
@@ -23,10 +41,73 @@ class WordbookStorage(context: Context) {
         prefs.edit().putBoolean(KEY_DARK_THEME, isDark).apply()
     }
 
+    fun loadThemeId(defaultDark: Boolean): String {
+        val saved = prefs.getString(KEY_THEME_ID, null)
+        if (!saved.isNullOrBlank()) return saved
+        return if (loadDarkTheme(defaultDark)) "dark" else "warm_paper"
+    }
+
+    fun saveThemeId(themeId: String, isDark: Boolean) {
+        prefs.edit()
+            .putString(KEY_THEME_ID, themeId)
+            .putBoolean(KEY_DARK_THEME, isDark)
+            .apply()
+    }
+
+    fun loadFontId(): String = prefs.getString(KEY_FONT_ID, "default").orEmpty().ifBlank { "default" }
+
+    fun saveFontId(fontId: String) {
+        prefs.edit().putString(KEY_FONT_ID, fontId).apply()
+    }
+
+    fun loadFontSizeStep(): Int = prefs.getInt(KEY_FONT_SIZE_STEP, 0).coerceIn(-1, 2)
+
+    fun saveFontSizeStep(step: Int) {
+        prefs.edit().putInt(KEY_FONT_SIZE_STEP, step.coerceIn(-1, 2)).apply()
+    }
+
     fun loadGlowEnabled(): Boolean = prefs.getBoolean(KEY_GLOW_ENABLED, true)
 
     fun saveGlowEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_GLOW_ENABLED, enabled).apply()
+    }
+
+    fun loadTrash(): List<TrashedEntry> {
+        val raw = prefs.getString(KEY_TRASH, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val now = System.currentTimeMillis()
+            val list = ArrayList<TrashedEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val deletedAt = obj.optLong("deletedAt", now)
+                if (now - deletedAt > THIRTY_DAYS_MS) continue
+                val entryObj = obj.optJSONObject("entry") ?: continue
+                val parsed = parseEntriesJson(JSONArray().put(entryObj)).firstOrNull() ?: continue
+                list.add(TrashedEntry(entry = parsed, deletedAt = deletedAt))
+            }
+            if (list.size != arr.length()) {
+                saveTrash(list)
+            }
+            list.sortedByDescending { it.deletedAt }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveTrash(items: List<TrashedEntry>) {
+        val now = System.currentTimeMillis()
+        val arr = JSONArray()
+        for (item in items) {
+            if (now - item.deletedAt > THIRTY_DAYS_MS) continue
+            val entryArr = entriesToJson(listOf(item.entry))
+            if (entryArr.length() == 0) continue
+            arr.put(JSONObject().apply {
+                put("deletedAt", item.deletedAt)
+                put("entry", entryArr.getJSONObject(0))
+            })
+        }
+        prefs.edit().putString(KEY_TRASH, arr.toString()).apply()
     }
 
     fun loadTags(): List<TagItem> {

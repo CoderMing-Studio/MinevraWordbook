@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -103,6 +104,7 @@ fun LearnPage(
     onAddEntries: (List<WordEntry>, String) -> Unit,
     onManualEditWord: (String) -> Unit,
     onSubScreenChanged: (Boolean) -> Unit,
+    pagerProgress: Float = 1f,
     onShowToast: (String) -> Unit
 ) {
     var route by remember { mutableStateOf(LearnRoute.HUB) }
@@ -141,6 +143,7 @@ fun LearnPage(
                 onOpenWordList = { route = LearnRoute.WORD_LIST },
                 onOpenDynamicCards = { route = LearnRoute.DYNAMIC_CARDS },
                 onOpenPractise = { route = LearnRoute.PRACTISE },
+                pagerProgress = pagerProgress,
                 onOpenKnownUnknown = { route = LearnRoute.KNOWN_UNKNOWN }
             )
 
@@ -195,6 +198,7 @@ private fun LearnHubScreen(
     onOpenWordList: () -> Unit,
     onOpenDynamicCards: () -> Unit,
     onOpenPractise: () -> Unit,
+    pagerProgress: Float = 1f,
     onOpenKnownUnknown: () -> Unit
 ) {
     val c = LocalWordbookColors.current
@@ -248,16 +252,32 @@ private fun LearnHubScreen(
         radius = 900f
     )
 
+    val targetGlowAlpha = if (pagerProgress > 0.72f) 1f else 0f
+    val glowAlpha by animateFloatAsState(
+        targetValue = targetGlowAlpha,
+        animationSpec = tween(durationMillis = 260),
+        label = "learnGlowAlpha"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(c.bg)
-            .background(baseVerticalGradient)
-            .background(topBlueGlow)
-            .background(topPurpleGlow)
-            .background(midIndigoGlow)
-            .statusBarsPadding()
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(glowAlpha)
+                .background(baseVerticalGradient)
+                .background(topBlueGlow)
+                .background(topPurpleGlow)
+                .background(midIndigoGlow)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -427,6 +447,7 @@ private fun LearnHubScreen(
                     onOpenKnownUnknown()
                 }
             )
+        }
         }
     }
 }

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.ui.LocalWordbookColors
+import com.minevra.wordbook.ui.AppThemeOption
 import com.minevra.wordbook.ui.MinevraWordbookTheme
 import com.minevra.wordbook.ui.PrimaryPillButton
 
@@ -55,7 +56,7 @@ class WidgetConfigActivity : ComponentActivity() {
             var isDark by remember { mutableStateOf(WidgetPrefs.isDark(this, widgetId)) }
             var showMeaning by remember { mutableStateOf(WidgetPrefs.showMeaning(this, widgetId)) }
 
-            MinevraWordbookTheme(darkTheme = isDark, glowEnabled = true) {
+            MinevraWordbookTheme(themeOption = if (isDark) AppThemeOption.DARK else AppThemeOption.WARM_PAPER, glowEnabled = true) {
                 val c = LocalWordbookColors.current
                 Column(
                     modifier = Modifier

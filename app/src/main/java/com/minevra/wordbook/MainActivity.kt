@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -18,6 +19,8 @@ import com.minevra.wordbook.data.IncomingTextRequest
 import com.minevra.wordbook.data.TextWordExtractor
 import com.minevra.wordbook.data.TtsManager
 import com.minevra.wordbook.data.WordbookStorage
+import com.minevra.wordbook.ui.AppFontOption
+import com.minevra.wordbook.ui.AppThemeOption
 import com.minevra.wordbook.ui.MinevraWordbookTheme
 import com.minevra.wordbook.ui.WordbookApp
 
@@ -39,18 +42,27 @@ class MainActivity : ComponentActivity() {
             Configuration.UI_MODE_NIGHT_YES
 
         setContent {
-            var isDarkTheme by remember { mutableStateOf(storage.loadDarkTheme(systemDark)) }
+            var themeOption by remember {
+                mutableStateOf(AppThemeOption.fromKey(storage.loadThemeId(systemDark)))
+            }
+            var fontOption by remember {
+                mutableStateOf(AppFontOption.fromKey(storage.loadFontId()))
+            }
+            var fontSizeStep by remember {
+                mutableIntStateOf(storage.loadFontSizeStep())
+            }
             var glowEnabled by remember { mutableStateOf(storage.loadGlowEnabled()) }
             val incomingRequest by incomingTextState
 
-            LaunchedEffect(isDarkTheme) {
+            LaunchedEffect(themeOption) {
+                val isDark = themeOption.isDark
                 enableEdgeToEdge(
-                    statusBarStyle = if (isDarkTheme) {
+                    statusBarStyle = if (isDark) {
                         SystemBarStyle.dark(Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                     },
-                    navigationBarStyle = if (isDarkTheme) {
+                    navigationBarStyle = if (isDark) {
                         SystemBarStyle.dark(Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -59,14 +71,27 @@ class MainActivity : ComponentActivity() {
             }
 
             MinevraWordbookTheme(
-                darkTheme = isDarkTheme,
-                glowEnabled = glowEnabled
+                themeOption = themeOption,
+                glowEnabled = glowEnabled,
+                fontOption = fontOption,
+                fontSizeStep = fontSizeStep
             ) {
                 WordbookApp(
-                    isDarkTheme = isDarkTheme,
-                    onToggleTheme = {
-                        isDarkTheme = !isDarkTheme
-                        storage.saveDarkTheme(isDarkTheme)
+                    themeOption = themeOption,
+                    onSelectTheme = { next ->
+                        themeOption = next
+                        storage.saveThemeId(next.key, next.isDark)
+                    },
+                    fontOption = fontOption,
+                    onSelectFont = { next ->
+                        fontOption = next
+                        storage.saveFontId(next.key)
+                    },
+                    fontSizeStep = fontSizeStep,
+                    onSelectFontSizeStep = { step ->
+                        val clamped = step.coerceIn(-1, 2)
+                        fontSizeStep = clamped
+                        storage.saveFontSizeStep(clamped)
                     },
                     glowEnabled = glowEnabled,
                     onToggleGlow = { enabled ->

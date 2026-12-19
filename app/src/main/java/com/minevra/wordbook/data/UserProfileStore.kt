@@ -20,9 +20,19 @@ object AppMetadata {
     const val WEBSITE_URL = "https://www.coderming.com/"
     const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
     const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
-    const val CURRENT_VERSION = "1.2.2"
+    const val CURRENT_VERSION = "1.3.0"
 
     val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.3.0",
+            date = "December 2026",
+            highlights = listOf(
+                "Added 5 themes: Pure White, Warm Paper, Dark, Coral Pink, and Burgundy (moved theme selection to Settings → Appearance).",
+                "Added accessibility font size slider (-1, Default, +1, +2) and bundled offline fonts (Default, Lato, Noto Sans, Noto Serif, Mono).",
+                "Added 30-day Trash Bin under Settings → Data with restore and permanent delete.",
+                "Added smooth theme-matched glow transition when swiping into the Learn page."
+            )
+        ),
         ChangelogEntry(
             version = "1.2.2",
             date = "December 2026",
