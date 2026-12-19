@@ -94,6 +94,7 @@ import com.minevra.wordbook.data.UserProfileStore
 import com.minevra.wordbook.widget.WidgetPrefs
 import com.minevra.wordbook.data.WordEntry
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.TrashedEntry
 import com.minevra.wordbook.data.WordbookStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -107,8 +108,12 @@ import kotlin.random.Random
 
 @Composable
 fun WordbookApp(
-    isDarkTheme: Boolean,
-    onToggleTheme: () -> Unit,
+    themeOption: AppThemeOption,
+    onSelectTheme: (AppThemeOption) -> Unit,
+    fontOption: AppFontOption,
+    onSelectFont: (AppFontOption) -> Unit,
+    fontSizeStep: Int,
+    onSelectFontSizeStep: (Int) -> Unit,
     glowEnabled: Boolean,
     onToggleGlow: (Boolean) -> Unit,
     storage: WordbookStorage,
@@ -124,6 +129,7 @@ fun WordbookApp(
 
     var tags by remember { mutableStateOf(storage.loadTags()) }
     var entries by remember { mutableStateOf(storage.loadEntries()) }
+    var trashEntries by remember { mutableStateOf(storage.loadTrash()) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val activePage = pagerState.currentPage
     var learnSubScreenOpen by remember { mutableStateOf(false) }
@@ -548,6 +554,7 @@ fun WordbookApp(
             modifier = Modifier.fillMaxSize()
         ) { page ->
             if (page == 1) {
+                val learnPagerProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
                 LearnPage(
                     entries = entries,
                     tags = tags,
@@ -588,6 +595,7 @@ fun WordbookApp(
                         showEntrySheet = true
                     },
                     onSubScreenChanged = { open -> learnSubScreenOpen = open },
+                    pagerProgress = learnPagerProgress,
                     onShowToast = ::showToast
                 )
             } else {
@@ -728,14 +736,6 @@ fun WordbookApp(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     showSortDialog = true
-                                }
-                            )
-                            SmallIconButton(
-                                icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = "Toggle theme",
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleTheme()
                                 }
                             )
                             SmallIconButton(
@@ -1082,11 +1082,16 @@ fun WordbookApp(
                     triggerBatchAi(selectedEntries, null)
                 },
                 onBatchDelete = {
-                    val count = selectedEntryIds.size
+                    val now = System.currentTimeMillis()
+                    val removed = entries.filter { it.id in selectedEntryIds }
+                    val count = removed.size
                     entries = entries.filterNot { it.id in selectedEntryIds }
+                    trashEntries = removed.map { TrashedEntry(it, now) } + trashEntries
                     storage.saveEntries(entries)
+                    storage.saveTrash(trashEntries)
+                    WidgetPrefs.refreshAllWidgets(context)
                     selectedEntryIds = emptySet()
-                    showToast("Deleted $count ${if (count == 1) "entry" else "entries"}")
+                    showToast("Moved $count ${if (count == 1) "entry" else "entries"} to Trash")
                 }
             )
         }
@@ -1145,12 +1150,18 @@ fun WordbookApp(
                 showToast(if (idx >= 0) "Entry updated" else "Saved to wordbook")
             },
             onDelete = { id ->
+                val target = entries.firstOrNull { it.id == id }
                 entries = entries.filterNot { it.id == id }
+                if (target != null) {
+                    trashEntries = listOf(TrashedEntry(target, System.currentTimeMillis())) + trashEntries
+                    storage.saveTrash(trashEntries)
+                }
                 storage.saveEntries(entries)
+                WidgetPrefs.refreshAllWidgets(context)
                 showEntrySheet = false
                 entryPrefillText = null
                 viewingEntry = null
-                showToast("Entry deleted")
+                showToast("Moved to Trash (30 days)")
             },
             onShowToast = ::showToast
         )
@@ -1327,14 +1338,40 @@ fun WordbookApp(
                 userProfile = updated
                 UserProfileStore.save(context, updated)
             },
-            isDarkTheme = isDarkTheme,
-            onToggleTheme = onToggleTheme,
+            themeOption = themeOption,
+            onSelectTheme = onSelectTheme,
+            fontOption = fontOption,
+            onSelectFont = onSelectFont,
+            fontSizeStep = fontSizeStep,
+            onSelectFontSizeStep = onSelectFontSizeStep,
             glowEnabled = glowEnabled,
             onToggleGlow = onToggleGlow,
             wordCount = dictWordCount,
             isFullDict = dictIsFull,
             savedEntriesCount = entries.size,
             tagsCount = tags.size,
+            trashEntries = trashEntries,
+            onRestoreTrashEntry = { id ->
+                val item = trashEntries.firstOrNull { it.entry.id == id }
+                if (item != null) {
+                    trashEntries = trashEntries.filterNot { it.entry.id == id }
+                    entries = listOf(item.entry) + entries
+                    storage.saveTrash(trashEntries)
+                    storage.saveEntries(entries)
+                    WidgetPrefs.refreshAllWidgets(context)
+                    showToast("Restored "${item.entry.displayHeadword}"")
+                }
+            },
+            onDeleteTrashForever = { id ->
+                trashEntries = trashEntries.filterNot { it.entry.id == id }
+                storage.saveTrash(trashEntries)
+                showToast("Deleted permanently")
+            },
+            onEmptyTrash = {
+                trashEntries = emptyList()
+                storage.saveTrash(trashEntries)
+                showToast("Trash emptied")
+            },
             onRedownloadDict = {
                 showSettingsDialog = false
                 startFullDownload()

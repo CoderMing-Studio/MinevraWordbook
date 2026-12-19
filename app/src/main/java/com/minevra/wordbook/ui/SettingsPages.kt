@@ -40,7 +40,12 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Coffee
-import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.RestoreFromTrash
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
@@ -63,7 +68,10 @@ import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SwitchDefaults
+import kotlin.math.roundToInt
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -83,6 +91,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.AppMetadata
+import com.minevra.wordbook.data.TrashedEntry
 import com.minevra.wordbook.data.UserProfile
 import java.text.NumberFormat
 
@@ -91,6 +100,7 @@ private enum class SettingsSubPage {
     APPEARANCE,
     PREFERENCES,
     DATA,
+    TRASH,
     SUPPORT,
     ABOUT,
     CHANGELOG
@@ -302,14 +312,22 @@ fun SettingsFullScreen(
     visible: Boolean,
     userProfile: UserProfile,
     onUpdateProfile: (UserProfile) -> Unit,
-    isDarkTheme: Boolean,
-    onToggleTheme: () -> Unit,
+    themeOption: AppThemeOption,
+    onSelectTheme: (AppThemeOption) -> Unit,
+    fontOption: AppFontOption,
+    onSelectFont: (AppFontOption) -> Unit,
+    fontSizeStep: Int,
+    onSelectFontSizeStep: (Int) -> Unit,
     glowEnabled: Boolean,
     onToggleGlow: (Boolean) -> Unit,
     wordCount: Int,
     isFullDict: Boolean,
     savedEntriesCount: Int,
     tagsCount: Int,
+    trashEntries: List<TrashedEntry>,
+    onRestoreTrashEntry: (String) -> Unit,
+    onDeleteTrashForever: (String) -> Unit,
+    onEmptyTrash: () -> Unit,
     onRedownloadDict: () -> Unit,
     onOpenImportCenter: () -> Unit,
     onExportBackup: () -> Unit,
@@ -328,6 +346,7 @@ fun SettingsFullScreen(
         when {
             showEditProfile -> showEditProfile = false
             subPage == SettingsSubPage.CHANGELOG -> subPage = SettingsSubPage.ABOUT
+            subPage == SettingsSubPage.TRASH -> subPage = SettingsSubPage.DATA
             subPage != SettingsSubPage.MAIN -> subPage = SettingsSubPage.MAIN
             else -> onDismiss()
         }
@@ -371,6 +390,7 @@ fun SettingsFullScreen(
                             when (subPage) {
                                 SettingsSubPage.MAIN -> onDismiss()
                                 SettingsSubPage.CHANGELOG -> subPage = SettingsSubPage.ABOUT
+                                SettingsSubPage.TRASH -> subPage = SettingsSubPage.DATA
                                 else -> subPage = SettingsSubPage.MAIN
                             }
                         }
@@ -381,6 +401,7 @@ fun SettingsFullScreen(
                             SettingsSubPage.APPEARANCE -> "Appearance"
                             SettingsSubPage.PREFERENCES -> "Preferences"
                             SettingsSubPage.DATA -> "Data & Backup"
+                            SettingsSubPage.TRASH -> "Trash Bin"
                             SettingsSubPage.SUPPORT -> "Support"
                             SettingsSubPage.ABOUT -> "About this app"
                             SettingsSubPage.CHANGELOG -> "Update Logs"
@@ -456,7 +477,7 @@ fun SettingsFullScreen(
                                 SettingsRowItem(
                                     icon = Icons.Rounded.Palette,
                                     title = "Appearance",
-                                    trailingText = if (isDarkTheme) "Dark" else "Light",
+                                    trailingText = themeOption.label,
                                     onClick = { subPage = SettingsSubPage.APPEARANCE }
                                 )
                                 HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
@@ -493,15 +514,215 @@ fun SettingsFullScreen(
                         }
 
                         SettingsSubPage.APPEARANCE -> {
+                            Text(
+                                text = "COLOR THEME",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
                             SettingsCardGroup {
-                                SettingsToggleRow(
-                                    icon = Icons.Rounded.DarkMode,
-                                    title = "Dark Theme",
-                                    subtitle = "Warm monochrome dark surfaces",
-                                    checked = isDarkTheme,
-                                    onCheckedChange = { onToggleTheme() }
-                                )
-                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                AppThemeOption.entries.forEachIndexed { idx, opt ->
+                                    val selected = themeOption == opt
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectTheme(opt)
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(opt.swatchBg)
+                                                    .border(2.dp, opt.swatchPrimary, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(12.dp)
+                                                        .clip(CircleShape)
+                                                        .background(opt.swatchPrimary)
+                                                )
+                                            }
+                                            Column {
+                                                Text(
+                                                    text = opt.label,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = c.ink
+                                                )
+                                                Text(
+                                                    text = opt.subtitle,
+                                                    fontSize = 12.sp,
+                                                    color = c.inkMuted
+                                                )
+                                            }
+                                        }
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Selected",
+                                                tint = c.accent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    if (idx < AppThemeOption.entries.lastIndex) {
+                                        HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "TEXT SIZE",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                            SettingsCardGroup {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.FormatSize,
+                                                contentDescription = null,
+                                                tint = c.ink,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Size: ${AppFontScale.labelFor(fontSizeStep)}",
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = c.ink
+                                            )
+                                        }
+                                        Text(
+                                            text = "${(AppFontScale.multiplierFor(fontSizeStep) * 100).roundToInt()}%",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            color = c.inkMuted
+                                        )
+                                    }
+                                    Slider(
+                                        value = fontSizeStep.toFloat(),
+                                        onValueChange = { raw ->
+                                            val snapped = raw.roundToInt().coerceIn(-1, 2)
+                                            if (snapped != fontSizeStep) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectFontSizeStep(snapped)
+                                            }
+                                        },
+                                        valueRange = -1f..2f,
+                                        steps = 2,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = c.accent,
+                                            activeTrackColor = c.accent,
+                                            inactiveTrackColor = c.bgSoft
+                                        )
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        listOf("Small", "Default", "Large", "X-Large").forEach { lbl ->
+                                            Text(text = lbl, fontSize = 11.sp, color = c.inkMuted)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "FONT FAMILY",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                            SettingsCardGroup {
+                                AppFontOption.entries.forEachIndexed { idx, opt ->
+                                    val selected = fontOption == opt
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectFont(opt)
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.FontDownload,
+                                                contentDescription = null,
+                                                tint = c.ink,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = opt.label,
+                                                fontSize = 15.sp,
+                                                fontFamily = opt.toFontFamily(),
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                color = c.ink
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = opt.sampleText,
+                                                fontSize = 13.sp,
+                                                fontFamily = opt.toFontFamily(),
+                                                color = c.inkMuted
+                                            )
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = c.accent,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (idx < AppFontOption.entries.lastIndex) {
+                                        HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                    }
+                                }
+                            }
+
+                            SettingsCardGroup {
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.AutoAwesome,
                                     title = "Glow Effects",
@@ -551,6 +772,96 @@ fun SettingsFullScreen(
                                     title = "Export Markdown (.md)",
                                     onClick = onExportMarkdown
                                 )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Delete,
+                                    title = "Trash Bin",
+                                    trailingText = if (trashEntries.isEmpty()) "Empty" else "${trashEntries.size} items",
+                                    onClick = { subPage = SettingsSubPage.TRASH }
+                                )
+                            }
+                        }
+
+                        SettingsSubPage.TRASH -> {
+                            Text(
+                                text = "Deleted words stay here for 30 days before permanent removal.",
+                                fontSize = 13.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            if (trashEntries.isEmpty()) {
+                                SettingsCardGroup {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 18.dp, vertical = 28.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Trash Bin is empty",
+                                            fontSize = 14.sp,
+                                            color = c.inkMuted
+                                        )
+                                    }
+                                }
+                            } else {
+                                SecondaryPillButton(
+                                    text = "Empty Trash (${trashEntries.size})",
+                                    icon = Icons.Rounded.DeleteForever,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onEmptyTrash()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                SettingsCardGroup {
+                                    trashEntries.forEachIndexed { idx, item ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text(
+                                                    text = item.entry.displayHeadword,
+                                                    fontFamily = FontFamily.Serif,
+                                                    fontSize = 17.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = c.ink
+                                                )
+                                                Text(
+                                                    text = "${item.daysRemaining}d left",
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.sp,
+                                                    color = c.inkMuted
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                SmallIconButton(
+                                                    icon = Icons.Rounded.RestoreFromTrash,
+                                                    contentDescription = "Restore",
+                                                    onClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onRestoreTrashEntry(item.entry.id)
+                                                    }
+                                                )
+                                                SmallIconButton(
+                                                    icon = Icons.Rounded.DeleteForever,
+                                                    contentDescription = "Delete permanently",
+                                                    onClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onDeleteTrashForever(item.entry.id)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        if (idx < trashEntries.lastIndex) {
+                                            HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                        }
+                                    }
+                                }
                             }
                         }
 
