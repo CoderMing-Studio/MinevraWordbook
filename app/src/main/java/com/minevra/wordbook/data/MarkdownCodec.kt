@@ -15,6 +15,7 @@ object MarkdownCodec {
     private val TYPE_LINE = Regex("^-\\s*\\*\\*Type:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val TAGS_LINE = Regex("^-\\s*\\*\\*Tags:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val FORMS_LINE = Regex("^-\\s*\\*\\*Forms:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
+    private val INFLECTIONS_LINE = Regex("^-\\s*\\*\\*Inflections:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val PATTERN_LINE = Regex("^-\\s*\\*\\*Pattern:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val PREP_LINE = Regex("^-\\s*\\*\\*Prepositions?:\\*\\*\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val MEANING_LINE = Regex("^-\\s*\\*\\*Meanings?:\\*\\*\\s*(.*)$", RegexOption.IGNORE_CASE)
@@ -54,6 +55,20 @@ object MarkdownCodec {
                             val adj = f.adjective.ifBlank { "—" }
                             val adv = f.adverb.ifBlank { "—" }
                             appendLine("- **Forms:** noun: $n | verb: $v | adj: $adj | adv: $adv")
+                        }
+                        val infl = entry.inflections
+                        if (infl != null && infl.hasAny) {
+                            val parts = buildList {
+                                if (infl.plural.isNotBlank()) add("plural: ${infl.plural}")
+                                if (infl.thirdPerson.isNotBlank()) add("3sg: ${infl.thirdPerson}")
+                                if (infl.presentParticiple.isNotBlank()) add("-ing: ${infl.presentParticiple}")
+                                if (infl.pastTense.isNotBlank()) add("-ed: ${infl.pastTense}")
+                                if (infl.comparative.isNotBlank()) add("comp: ${infl.comparative}")
+                                if (infl.superlative.isNotBlank()) add("sup: ${infl.superlative}")
+                            }
+                            if (parts.isNotEmpty()) {
+                                appendLine("- **Inflections:** ${parts.joinToString(" | ")}")
+                            }
                         }
                     }
                     EntryType.IRREGULAR -> {
@@ -133,6 +148,7 @@ object MarkdownCodec {
         var currentType: EntryType = EntryType.WORD
         var currentTagNames = ArrayList<String>()
         var currentForms: WordForms? = null
+        var currentInflections: InflectedForms? = null
         var currentIrregular: IrregularForms? = null
         var currentPattern = ""
         val currentPrepositions = ArrayList<String>()
@@ -214,6 +230,7 @@ object MarkdownCodec {
                         hw
                     },
                     forms = resolvedForms,
+                    inflections = if (currentType == EntryType.WORD) (currentInflections?.takeIf { it.hasAny } ?: dictionaryEngine.extractInflections(hw, resolvedForms)) else null,
                     phrasalTag = if (currentType == EntryType.PHRASAL) currentPattern else "",
                     irregular = resolvedIrregular,
                     meaning = finalMeanings.firstOrNull().orEmpty(),
@@ -237,6 +254,7 @@ object MarkdownCodec {
                 currentType = EntryType.WORD
                 currentTagNames = ArrayList()
                 currentForms = null
+                currentInflections = null
                 currentIrregular = null
                 currentPattern = ""
                 currentPrepositions.clear()
@@ -317,6 +335,31 @@ object MarkdownCodec {
                         adverb = kvMap["adv"] ?: kvMap["adverb"].orEmpty()
                     )
                 }
+                continue
+            }
+
+            val inflMatch = INFLECTIONS_LINE.matchEntire(trimmed)
+            if (inflMatch != null) {
+                readingMeaning = false
+                val body = inflMatch.groupValues[1].trim()
+                val parts = body.split('|').map { it.trim() }
+                val kvMap = LinkedHashMap<String, String>()
+                for (p in parts) {
+                    val colonIdx = p.indexOf(':')
+                    if (colonIdx > 0) {
+                        val k = p.substring(0, colonIdx).trim().lowercase()
+                        val v = p.substring(colonIdx + 1).trim()
+                        kvMap[k] = if (v == "—" || v == "-") "" else v
+                    }
+                }
+                currentInflections = InflectedForms(
+                    plural = kvMap["plural"] ?: kvMap["pl"].orEmpty(),
+                    thirdPerson = kvMap["3sg"] ?: kvMap["s"].orEmpty(),
+                    presentParticiple = kvMap["-ing"] ?: kvMap["ing"].orEmpty(),
+                    pastTense = kvMap["-ed"] ?: kvMap["ed"].orEmpty(),
+                    comparative = kvMap["comp"] ?: kvMap["comparative"].orEmpty(),
+                    superlative = kvMap["sup"] ?: kvMap["superlative"].orEmpty()
+                )
                 continue
             }
 

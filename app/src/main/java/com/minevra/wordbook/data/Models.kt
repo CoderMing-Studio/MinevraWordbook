@@ -63,6 +63,23 @@ data class WordForms(
     }
 }
 
+data class InflectedForms(
+    val plural: String = "",
+    val thirdPerson: String = "",
+    val presentParticiple: String = "",
+    val pastTense: String = "",
+    val comparative: String = "",
+    val superlative: String = ""
+) {
+    val hasAny: Boolean
+        get() = plural.isNotBlank() ||
+            thirdPerson.isNotBlank() ||
+            presentParticiple.isNotBlank() ||
+            pastTense.isNotBlank() ||
+            comparative.isNotBlank() ||
+            superlative.isNotBlank()
+}
+
 data class IrregularForms(
     val v1: String = "",
     val v2: String = "",
@@ -81,6 +98,7 @@ data class WordEntry(
     val tagIds: List<String> = listOf("general"),
     val word: String,
     val forms: WordForms? = null,
+    val inflections: InflectedForms? = null,
     val phrasalTag: String = "",
     val irregular: IrregularForms? = null,
     val meaning: String = "",

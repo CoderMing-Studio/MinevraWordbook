@@ -217,6 +217,16 @@ class WordbookStorage(context: Context) {
                         put("adv", e.forms.adverb)
                     })
                 }
+                if (e.inflections != null && e.inflections.hasAny) {
+                    put("inflections", JSONObject().apply {
+                        put("pl", e.inflections.plural)
+                        put("s", e.inflections.thirdPerson)
+                        put("ing", e.inflections.presentParticiple)
+                        put("ed", e.inflections.pastTense)
+                        put("comp", e.inflections.comparative)
+                        put("sup", e.inflections.superlative)
+                    })
+                }
                 put("phrasalTag", e.phrasalTag)
                 if (e.irregular != null) {
                     put("irreg", JSONObject().apply {
@@ -263,6 +273,17 @@ class WordbookStorage(context: Context) {
                     adverb = it.optString("adv", "")
                 )
             }
+            val inflObj = obj.optJSONObject("inflections")
+            val inflections = inflObj?.let {
+                InflectedForms(
+                    plural = it.optString("pl", ""),
+                    thirdPerson = it.optString("s", ""),
+                    presentParticiple = it.optString("ing", ""),
+                    pastTense = it.optString("ed", ""),
+                    comparative = it.optString("comp", ""),
+                    superlative = it.optString("sup", "")
+                )
+            }
             val irregObj = obj.optJSONObject("irreg")
             val irreg = irregObj?.let {
                 IrregularForms(
@@ -291,6 +312,7 @@ class WordbookStorage(context: Context) {
                     tagIds = tagIds,
                     word = obj.optString("word", ""),
                     forms = forms,
+                    inflections = inflections,
                     phrasalTag = obj.optString("phrasalTag", ""),
                     irregular = irreg,
                     meaning = resolvedMeanings.firstOrNull().orEmpty(),

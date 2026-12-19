@@ -94,6 +94,7 @@ object TextWordExtractor {
             seen.add(clean)
 
             val (forms, _) = dictionaryEngine.extractWordForms(clean)
+            val inflections = dictionaryEngine.extractInflections(clean, forms)
             result.add(
                 WordEntry(
                     id = "e_${baseTime}_${idx}_${(100..999).random()}",
@@ -101,6 +102,7 @@ object TextWordExtractor {
                     tagIds = cleanTags,
                     word = clean,
                     forms = forms,
+                    inflections = inflections.takeIf { it.hasAny },
                     meaning = "",
                     example = "",
                     synonyms = emptyList(),

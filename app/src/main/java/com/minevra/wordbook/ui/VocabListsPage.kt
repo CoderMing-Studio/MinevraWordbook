@@ -391,8 +391,9 @@ fun VocabListsPage(
                                     targets.forEachIndexed { idx, w ->
                                         importProgressText = "Fetching ${idx + 1}/${targets.size}: $w"
                                         val online = OnlineWordLookup.fetch(w).getOrNull()
-                                        val forms = withContext(Dispatchers.Default) {
-                                            dictionaryEngine.extractWordForms(w).first
+                                        val (forms, inflections) = withContext(Dispatchers.Default) {
+                                            val f = dictionaryEngine.extractWordForms(w).first
+                                            f to dictionaryEngine.extractInflections(w, f)
                                         }
                                         built.add(
                                             WordEntry(
@@ -401,6 +402,7 @@ fun VocabListsPage(
                                                 tagIds = listOf("general"),
                                                 word = w,
                                                 forms = forms,
+                                                inflections = inflections.takeIf { it.hasAny },
                                                 meaning = online?.meanings?.firstOrNull().orEmpty(),
                                                 meanings = online?.meanings.orEmpty(),
                                                 example = online?.example.orEmpty(),
@@ -447,12 +449,14 @@ fun VocabListsPage(
                                     val built = withContext(Dispatchers.Default) {
                                         targets.mapIndexed { idx, w ->
                                             val forms = dictionaryEngine.extractWordForms(w).first
+                                            val inflections = dictionaryEngine.extractInflections(w, forms)
                                             WordEntry(
                                                 id = "e_${baseTime}_${idx}_${(100..999).random()}",
                                                 type = EntryType.WORD,
                                                 tagIds = listOf("general"),
                                                 word = w,
                                                 forms = forms,
+                                                inflections = inflections.takeIf { it.hasAny },
                                                 updatedAt = baseTime + idx
                                             )
                                         }

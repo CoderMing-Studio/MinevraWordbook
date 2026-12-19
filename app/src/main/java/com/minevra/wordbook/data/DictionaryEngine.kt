@@ -76,6 +76,34 @@ class DictionaryEngine(private val context: Context) {
             Regex("or$") to "",
             Regex("y$") to ""
         )
+
+        private val CORE_SET: HashSet<String> by lazy { HashSet(WordData.CORE_WORDS) }
+
+        private val IRREGULAR_PLURALS: Map<String, String> = mapOf(
+            "child" to "children", "person" to "people", "man" to "men", "woman" to "women",
+            "tooth" to "teeth", "foot" to "feet", "mouse" to "mice", "goose" to "geese",
+            "ox" to "oxen", "leaf" to "leaves", "life" to "lives", "knife" to "knives",
+            "wife" to "wives", "wolf" to "wolves", "shelf" to "shelves", "half" to "halves",
+            "analysis" to "analyses", "crisis" to "crises", "thesis" to "theses",
+            "phenomenon" to "phenomena", "criterion" to "criteria", "datum" to "data",
+            "medium" to "media", "focus" to "focuses", "index" to "indices",
+            "appendix" to "appendices", "sheep" to "sheep", "deer" to "deer", "fish" to "fish"
+        )
+
+        private val IRREGULAR_ADJ: Map<String, Pair<String, String>> = mapOf(
+            "good" to ("better" to "best"),
+            "well" to ("better" to "best"),
+            "bad" to ("worse" to "worst"),
+            "far" to ("farther" to "farthest"),
+            "little" to ("less" to "least"),
+            "much" to ("more" to "most"),
+            "many" to ("more" to "most"),
+            "old" to ("older" to "oldest")
+        )
+
+        private val IRREGULAR_VERB_MAP: Map<String, IrregularVerbItem> by lazy {
+            WordData.IRREGULAR_VERBS.associateBy { it.v1.lowercase() }
+        }
     }
 
     @Volatile
@@ -298,7 +326,19 @@ class DictionaryEngine(private val context: Context) {
             advCands.add(s + "ly")
         }
 
-        fun pickFirst(list: List<String>): String = list.firstOrNull { has(it) } ?: ""
+        fun pickFirst(list: List<String>): String {
+            val valid = list.distinct().filter { has(it) }
+            if (valid.isEmpty()) return ""
+            // Prioritize: 1) exact input word if present, 2) common CORE_WORDS, 3) shorter/cleaner standard form
+            return valid.minWithOrNull(
+                compareBy<String>(
+                    { if (it == w) 0 else 1 },
+                    { if (it in CORE_SET) 0 else 1 },
+                    { if (it in WordData.FAMILY_INDEX) 0 else 1 },
+                    { it.length }
+                )
+            ) ?: valid.first()
+        }
 
         var finalN = pickFirst(nounCands)
         val finalAdj = pickFirst(adjCands)
@@ -324,5 +364,148 @@ class DictionaryEngine(private val context: Context) {
 
         val forms = WordForms(finalN, finalV, finalAdj, finalAdv)
         return forms to forms.hasAny
+    }
+
+    fun extractInflections(rawWord: String, forms: WordForms? = null): InflectedForms {
+        val w = rawWord.trim().lowercase()
+        if (w.isEmpty() || !WORD_REGEX.matches(w)) return InflectedForms()
+
+        val set = wordSet
+        fun has(c: String): Boolean = c.length >= 2 && set.contains(c)
+        fun firstWord(raw: String?): String =
+            raw.orEmpty().split(',').firstOrNull()?.trim()?.lowercase().orEmpty()
+
+        val resolvedForms = forms ?: extractWordForms(w).first
+        val nounBase = firstWord(resolvedForms.noun).ifEmpty { if (firstWord(resolvedForms.verb).isEmpty() && firstWord(resolvedForms.adjective).isEmpty()) w else "" }
+        val verbBase = firstWord(resolvedForms.verb).ifEmpty {
+            if (IRREGULAR_VERB_MAP.containsKey(w) || has(w + "ing") || (w.endsWith("e") && has(w.dropLast(1) + "ing"))) w else ""
+        }
+        val adjBase = firstWord(resolvedForms.adjective).ifEmpty {
+            if (IRREGULAR_ADJ.containsKey(w)) w else ""
+        }
+
+        val plural = if (nounBase.isNotEmpty()) derivePlural(nounBase, ::has) else ""
+        val thirdPerson = if (verbBase.isNotEmpty()) deriveThirdPerson(verbBase, ::has) else ""
+        val presentParticiple = if (verbBase.isNotEmpty()) derivePresentParticiple(verbBase, ::has) else ""
+        val pastTense = if (verbBase.isNotEmpty()) derivePastTense(verbBase, ::has) else ""
+        val (comp, sup) = if (adjBase.isNotEmpty()) deriveAdjectiveDegrees(adjBase, ::has) else ("" to "")
+
+        return InflectedForms(
+            plural = plural,
+            thirdPerson = thirdPerson,
+            presentParticiple = presentParticiple,
+            pastTense = pastTense,
+            comparative = comp,
+            superlative = sup
+        )
+    }
+
+    private fun isConsonant(ch: Char): Boolean = ch in 'a'..'z' && ch !in "aeiou"
+
+    private fun shouldDoubleFinalConsonant(w: String): Boolean {
+        if (w.length < 3) return false
+        val last = w.last()
+        if (!isConsonant(last) || last in "wxy") return false
+        val prev = w[w.length - 2]
+        val prev2 = w[w.length - 3]
+        return prev in "aeiou" && isConsonant(prev2) && w.length <= 6
+    }
+
+    private fun derivePlural(noun: String, has: (String) -> Boolean): String {
+        IRREGULAR_PLURALS[noun]?.let { return it }
+        if (noun.endsWith("ness") || noun.endsWith("ity") || noun.endsWith("ism")) {
+            val cand = if (noun.endsWith("y")) noun.dropLast(1) + "ies" else noun + "s"
+            return if (has(cand)) cand else ""
+        }
+        val cands = buildList {
+            if (noun.endsWith("y") && noun.length >= 3 && isConsonant(noun[noun.length - 2])) {
+                add(noun.dropLast(1) + "ies")
+            }
+            if (noun.endsWith("s") || noun.endsWith("x") || noun.endsWith("z") || noun.endsWith("ch") || noun.endsWith("sh")) {
+                add(noun + "es")
+            }
+            if (noun.endsWith("o") && noun.length >= 3 && isConsonant(noun[noun.length - 2])) {
+                add(noun + "es")
+            }
+            add(noun + "s")
+        }
+        return cands.firstOrNull { has(it) } ?: cands.firstOrNull().orEmpty()
+    }
+
+    private fun deriveThirdPerson(verb: String, has: (String) -> Boolean): String {
+        if (verb == "be") return "is"
+        if (verb == "have") return "has"
+        if (verb == "do") return "does"
+        if (verb == "go") return "goes"
+        val cands = buildList {
+            if (verb.endsWith("y") && verb.length >= 3 && isConsonant(verb[verb.length - 2])) {
+                add(verb.dropLast(1) + "ies")
+            }
+            if (verb.endsWith("s") || verb.endsWith("x") || verb.endsWith("z") || verb.endsWith("ch") || verb.endsWith("sh") || verb.endsWith("o")) {
+                add(verb + "es")
+            }
+            add(verb + "s")
+        }
+        return cands.firstOrNull { has(it) } ?: cands.firstOrNull().orEmpty()
+    }
+
+    private fun derivePresentParticiple(verb: String, has: (String) -> Boolean): String {
+        if (verb == "be") return "being"
+        val cands = buildList {
+            if (verb.endsWith("ie") && verb.length >= 3) {
+                add(verb.dropLast(2) + "ying")
+            }
+            if (verb.endsWith("e") && !verb.endsWith("ee") && !verb.endsWith("ye") && !verb.endsWith("oe") && verb.length >= 3) {
+                add(verb.dropLast(1) + "ing")
+            }
+            if (shouldDoubleFinalConsonant(verb)) {
+                add(verb + verb.last() + "ing")
+            }
+            add(verb + "ing")
+        }
+        return cands.firstOrNull { has(it) } ?: cands.firstOrNull().orEmpty()
+    }
+
+    private fun derivePastTense(verb: String, has: (String) -> Boolean): String {
+        IRREGULAR_VERB_MAP[verb]?.let { iv ->
+            return iv.v2.substringBefore("/").trim()
+        }
+        val cands = buildList {
+            if (verb.endsWith("e")) {
+                add(verb + "d")
+            }
+            if (verb.endsWith("y") && verb.length >= 3 && isConsonant(verb[verb.length - 2])) {
+                add(verb.dropLast(1) + "ied")
+            }
+            if (shouldDoubleFinalConsonant(verb)) {
+                add(verb + verb.last() + "ed")
+            }
+            add(verb + "ed")
+        }
+        return cands.firstOrNull { has(it) } ?: cands.firstOrNull().orEmpty()
+    }
+
+    private fun deriveAdjectiveDegrees(adj: String, has: (String) -> Boolean): Pair<String, String> {
+        IRREGULAR_ADJ[adj]?.let { return it }
+        // Only generate -er / -est for short adjectives or dictionary-verified forms
+        val compCands = buildList {
+            if (adj.endsWith("e")) add(adj + "r")
+            if (adj.endsWith("y") && adj.length >= 3 && isConsonant(adj[adj.length - 2])) {
+                add(adj.dropLast(1) + "ier")
+            }
+            if (shouldDoubleFinalConsonant(adj)) add(adj + adj.last() + "er")
+            add(adj + "er")
+        }
+        val supCands = buildList {
+            if (adj.endsWith("e")) add(adj + "st")
+            if (adj.endsWith("y") && adj.length >= 3 && isConsonant(adj[adj.length - 2])) {
+                add(adj.dropLast(1) + "iest")
+            }
+            if (shouldDoubleFinalConsonant(adj)) add(adj + adj.last() + "est")
+            add(adj + "est")
+        }
+        val comp = compCands.firstOrNull { has(it) }.orEmpty()
+        val sup = supCands.firstOrNull { has(it) }.orEmpty()
+        return comp to sup
     }
 }
