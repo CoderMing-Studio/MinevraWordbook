@@ -94,6 +94,7 @@ import com.minevra.wordbook.data.UserProfileStore
 import com.minevra.wordbook.widget.WidgetPrefs
 import com.minevra.wordbook.data.WordEntry
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.ReminderScheduler
 import com.minevra.wordbook.data.TrashedEntry
 import com.minevra.wordbook.data.WordbookStorage
 import kotlinx.coroutines.Dispatchers
@@ -136,6 +137,7 @@ fun WordbookApp(
     var knownWordIds by remember { mutableStateOf(LearnProgressStore.loadKnownIds(context)) }
     var unknownWordIds by remember { mutableStateOf(LearnProgressStore.loadUnknownIds(context)) }
     var learnStats by remember { mutableStateOf(LearnProgressStore.loadStats(context)) }
+    var reminderSettings by remember { mutableStateOf(ReminderScheduler.load(context)) }
     var activeTagId by remember { mutableStateOf("all") }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -561,6 +563,7 @@ fun WordbookApp(
                     tags = tags,
                     knownIds = knownWordIds,
                     unknownIds = unknownWordIds,
+                    learnStats = learnStats,
                     dictionaryEngine = dictionaryEngine,
                     onSpeak = ::speakText,
                     onMarkKnown = { id ->
@@ -1389,6 +1392,12 @@ fun WordbookApp(
                 learnStats = LearnProgressStore.loadStats(context)
                 WidgetPrefs.refreshAllWidgets(context)
                 showToast("Daily goal: $goal XP")
+            },
+            reminderSettings = reminderSettings,
+            onUpdateReminder = { next ->
+                reminderSettings = next
+                ReminderScheduler.saveAndSchedule(context, next)
+                showToast(if (next.enabled) "Reminder set for ${next.formattedTime}" else "Daily reminder disabled")
             },
             onRedownloadDict = {
                 showSettingsDialog = false

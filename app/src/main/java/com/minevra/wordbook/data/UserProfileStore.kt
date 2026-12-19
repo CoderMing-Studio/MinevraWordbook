@@ -30,7 +30,11 @@ object AppMetadata {
                 "Added 5 themes: Pure White, Warm Paper, Dark, Coral Pink, and Burgundy (moved theme selection to Settings → Appearance).",
                 "Added accessibility font size slider (-1, Default, +1, +2) and bundled offline fonts (Default, Lato, Noto Sans, Noto Serif, Mono).",
                 "Added 30-day Trash Bin under Settings → Data with restore and permanent delete.",
-                "Added smooth theme-matched glow transition when swiping into the Learn page."
+                "Added smooth theme-matched glow transition when swiping into the Learn page.",
+                "Upgraded DictionaryEngine to prioritize common forms and auto-generate editable inflections (plural, -s, -ing, -ed, -er/-est).",
+                "Added SM-2 Spaced Repetition (SRS), XP points, daily streak, 7-day statistics chart, and customizable session sizes.",
+                "Consolidated all 5 practice modes under Practise including new Listening (mixed) and Spelling modes with a themed QWERTY keyboard.",
+                "Redesigned Learn page with a bento dashboard, Today's Review (SRS) card, and daily study reminder notifications."
             )
         ),
         ChangelogEntry(

@@ -2,7 +2,11 @@ package com.minevra.wordbook.ui
 
 import android.content.Context
 import android.content.Intent
+import android.Manifest
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -54,6 +58,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -91,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.AppMetadata
+import com.minevra.wordbook.data.ReminderSettings
 import com.minevra.wordbook.data.TrashedEntry
 import com.minevra.wordbook.data.UserProfile
 import java.text.NumberFormat
@@ -332,6 +338,8 @@ fun SettingsFullScreen(
     onSelectSessionSize: (Int) -> Unit,
     dailyXpGoal: Int,
     onSelectDailyXpGoal: (Int) -> Unit,
+    reminderSettings: ReminderSettings,
+    onUpdateReminder: (ReminderSettings) -> Unit,
     onRedownloadDict: () -> Unit,
     onOpenImportCenter: () -> Unit,
     onExportBackup: () -> Unit,
@@ -345,6 +353,15 @@ fun SettingsFullScreen(
 
     var subPage by remember(visible) { mutableStateOf(SettingsSubPage.MAIN) }
     var showEditProfile by remember(visible) { mutableStateOf(false) }
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onUpdateReminder(reminderSettings.copy(enabled = true))
+        } else {
+            onShowToast("Notification permission denied")
+        }
+    }
 
     BackHandler(enabled = visible) {
         when {
@@ -839,6 +856,75 @@ fun SettingsFullScreen(
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = if (picked) c.accentInk else c.ink
                                                 )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "DAILY REMINDER",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                            SettingsCardGroup {
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    title = "Study Reminder",
+                                    subtitle = if (reminderSettings.enabled) "Daily at ${reminderSettings.formattedTime}" else "Off · Stay consistent with SRS",
+                                    checked = reminderSettings.enabled,
+                                    onCheckedChange = { enable ->
+                                        if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            onUpdateReminder(reminderSettings.copy(enabled = enable))
+                                        }
+                                    }
+                                )
+                                if (reminderSettings.enabled) {
+                                    HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Reminder time",
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = c.ink
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf(9, 13, 18, 20, 22).forEach { hr ->
+                                                val picked = reminderSettings.hour == hr
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(CircleShape)
+                                                        .background(if (picked) c.accent else c.bgSoft)
+                                                        .border(1.dp, if (picked) c.accent else c.border, CircleShape)
+                                                        .clickable {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            onUpdateReminder(reminderSettings.copy(hour = hr, minute = 0))
+                                                        }
+                                                        .padding(vertical = 7.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = String.format("%02d:00", hr),
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (picked) c.accentInk else c.ink
+                                                    )
+                                                }
                                             }
                                         }
                                     }

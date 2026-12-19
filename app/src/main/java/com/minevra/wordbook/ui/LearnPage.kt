@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,13 +40,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LibraryBooks
-import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.HorizontalDivider
@@ -61,8 +65,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -70,6 +74,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -79,15 +84,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.DictionaryEngine
+import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.LearnStatsSnapshot
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordEntry
 
 private enum class LearnRoute {
     HUB,
+    SRS_REVIEW,
     WORD_LIST,
-    DYNAMIC_CARDS,
     PRACTISE,
-    KNOWN_UNKNOWN
+    KNOWN_UNKNOWN,
+    STATS
 }
 
 @Composable
@@ -96,6 +104,7 @@ fun LearnPage(
     tags: List<TagItem>,
     knownIds: Set<String>,
     unknownIds: Set<String>,
+    learnStats: LearnStatsSnapshot = LearnStatsSnapshot(),
     dictionaryEngine: DictionaryEngine,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
@@ -107,7 +116,12 @@ fun LearnPage(
     pagerProgress: Float = 1f,
     onShowToast: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var route by remember { mutableStateOf(LearnRoute.HUB) }
+
+    val dueEntries = remember(entries, knownIds, unknownIds, learnStats.totalReviews) {
+        LearnProgressStore.getDueEntries(context, entries)
+    }
 
     LaunchedEffect(route) {
         onSubScreenChanged(route != LearnRoute.HUB)
@@ -138,13 +152,30 @@ fun LearnPage(
         when (currentRoute) {
             LearnRoute.HUB -> LearnHubScreen(
                 totalWords = entries.size,
+                dueCount = dueEntries.size,
                 knownCount = entries.count { it.id in knownIds },
                 unknownCount = entries.count { it.id in unknownIds },
-                onOpenWordList = { route = LearnRoute.WORD_LIST },
-                onOpenDynamicCards = { route = LearnRoute.DYNAMIC_CARDS },
-                onOpenPractise = { route = LearnRoute.PRACTISE },
+                stats = learnStats,
                 pagerProgress = pagerProgress,
-                onOpenKnownUnknown = { route = LearnRoute.KNOWN_UNKNOWN }
+                onStartSrsReview = {
+                    if (dueEntries.isEmpty()) onShowToast("All caught up for today!")
+                    else route = LearnRoute.SRS_REVIEW
+                },
+                onOpenPractise = { route = LearnRoute.PRACTISE },
+                onOpenWordList = { route = LearnRoute.WORD_LIST },
+                onOpenKnownUnknown = { route = LearnRoute.KNOWN_UNKNOWN },
+                onOpenStats = { route = LearnRoute.STATS }
+            )
+
+            LearnRoute.SRS_REVIEW -> DynamicCardsScreen(
+                entries = dueEntries,
+                tags = tags,
+                knownIds = knownIds,
+                unknownIds = unknownIds,
+                onSpeak = onSpeak,
+                onMarkKnown = onMarkKnown,
+                onMarkUnknown = onMarkUnknown,
+                onBack = { route = LearnRoute.HUB }
             )
 
             LearnRoute.WORD_LIST -> VocabListsPage(
@@ -154,17 +185,6 @@ fun LearnPage(
                 onManualEditWord = onManualEditWord,
                 onShowToast = onShowToast,
                 onBackToLearn = { route = LearnRoute.HUB }
-            )
-
-            LearnRoute.DYNAMIC_CARDS -> DynamicCardsScreen(
-                entries = entries,
-                tags = tags,
-                knownIds = knownIds,
-                unknownIds = unknownIds,
-                onSpeak = onSpeak,
-                onMarkKnown = onMarkKnown,
-                onMarkUnknown = onMarkUnknown,
-                onBack = { route = LearnRoute.HUB }
             )
 
             LearnRoute.PRACTISE -> PractiseScreen(
@@ -189,6 +209,15 @@ fun LearnPage(
                 onClearStatus = onClearStatus,
                 onBack = { route = LearnRoute.HUB }
             )
+
+            LearnRoute.STATS -> LearnStatsScreen(
+                totalWords = entries.size,
+                knownCount = entries.count { it.id in knownIds },
+                unknownCount = entries.count { it.id in unknownIds },
+                dueCount = dueEntries.size,
+                stats = learnStats,
+                onBack = { route = LearnRoute.HUB }
+            )
         }
     }
 }
@@ -196,18 +225,20 @@ fun LearnPage(
 @Composable
 private fun LearnHubScreen(
     totalWords: Int,
+    dueCount: Int,
     knownCount: Int,
     unknownCount: Int,
-    onOpenWordList: () -> Unit,
-    onOpenDynamicCards: () -> Unit,
-    onOpenPractise: () -> Unit,
+    stats: LearnStatsSnapshot,
     pagerProgress: Float = 1f,
-    onOpenKnownUnknown: () -> Unit
+    onStartSrsReview: () -> Unit,
+    onOpenPractise: () -> Unit,
+    onOpenWordList: () -> Unit,
+    onOpenKnownUnknown: () -> Unit,
+    onOpenStats: () -> Unit
 ) {
     val c = LocalWordbookColors.current
     val haptic = LocalHapticFeedback.current
 
-    // Rich blue-indigo-purple glowing background
     val baseVerticalGradient = if (c.isDark) {
         Brush.verticalGradient(
             colors = listOf(
@@ -230,7 +261,7 @@ private fun LearnHubScreen(
 
     val topBlueGlow = Brush.radialGradient(
         colors = listOf(
-            if (c.isDark) Color(0xFF3B82F6).copy(alpha = 0.42f) else Color(0xFF60A5FA).copy(alpha = 0.40f),
+            if (c.isDark) Color(0xFF3B82F6).copy(alpha = 0.40f) else Color(0xFF60A5FA).copy(alpha = 0.36f),
             Color.Transparent
         ),
         center = Offset(220f, 160f),
@@ -239,20 +270,11 @@ private fun LearnHubScreen(
 
     val topPurpleGlow = Brush.radialGradient(
         colors = listOf(
-            if (c.isDark) Color(0xFF9333EA).copy(alpha = 0.44f) else Color(0xFFA855F7).copy(alpha = 0.34f),
+            if (c.isDark) Color(0xFF9333EA).copy(alpha = 0.42f) else Color(0xFFA855F7).copy(alpha = 0.32f),
             Color.Transparent
         ),
         center = Offset(880f, 340f),
         radius = 820f
-    )
-
-    val midIndigoGlow = Brush.radialGradient(
-        colors = listOf(
-            if (c.isDark) Color(0xFF4F46E5).copy(alpha = 0.28f) else Color(0xFF818CF8).copy(alpha = 0.24f),
-            Color.Transparent
-        ),
-        center = Offset(520f, 1100f),
-        radius = 900f
     )
 
     val targetGlowAlpha = if (pagerProgress > 0.72f) 1f else 0f
@@ -260,6 +282,13 @@ private fun LearnHubScreen(
         targetValue = targetGlowAlpha,
         animationSpec = tween(durationMillis = 260),
         label = "learnGlowAlpha"
+    )
+
+    val goalProgress = (stats.todayXp.toFloat() / stats.dailyXpGoal.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    val animatedGoal by animateFloatAsState(
+        targetValue = goalProgress,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f),
+        label = "dailyGoalProgress"
     )
 
     Box(
@@ -274,299 +303,594 @@ private fun LearnHubScreen(
                 .background(baseVerticalGradient)
                 .background(topBlueGlow)
                 .background(topPurpleGlow)
-                .background(midIndigoGlow)
         )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 104.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Liquid Glass Handwriting "Learn" Header (high readability)
-            Box(
-                modifier = Modifier
-                    .padding(top = 6.dp, bottom = 8.dp),
-                contentAlignment = Alignment.Center
+            // Top Row: Liquid-Glass Learn Title + Streak & XP pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Soft blue-purple halo behind the liquid glass capsule
-                Box(
-                    modifier = Modifier
-                        .width(220.dp)
-                        .height(74.dp)
-                        .blur(26.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xFF3B82F6).copy(alpha = if (c.isDark) 0.55f else 0.38f),
-                                    Color(0xFF9333EA).copy(alpha = if (c.isDark) 0.55f else 0.38f)
-                                )
-                            )
-                        )
-                )
-
-                // Liquid glass translucent pill surface with specular border
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = if (c.isDark) {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.18f),
-                                        Color(0xFF818CF8).copy(alpha = 0.10f),
-                                        Color.White.copy(alpha = 0.06f)
-                                    )
-                                } else {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.72f),
-                                        Color(0xFFE0E7FF).copy(alpha = 0.48f),
-                                        Color.White.copy(alpha = 0.56f)
-                                    )
-                                }
-                            )
-                        )
-                        .border(
-                            width = 1.4.dp,
-                            brush = Brush.verticalGradient(
-                                colors = if (c.isDark) {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.45f),
-                                        Color(0xFFC084FC).copy(alpha = 0.22f),
-                                        Color.White.copy(alpha = 0.12f)
-                                    )
-                                } else {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.95f),
-                                        Color(0xFF818CF8).copy(alpha = 0.38f),
-                                        Color.White.copy(alpha = 0.65f)
-                                    )
-                                }
-                            ),
-                            shape = RoundedCornerShape(32.dp)
-                        )
-                        .padding(horizontal = 36.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    // Subtle glass depth glow under handwriting text
+                Box(contentAlignment = Alignment.CenterStart) {
                     Text(
                         text = "Learn",
                         style = TextStyle(
                             fontFamily = FontFamily.Cursive,
-                            fontSize = 54.sp,
+                            fontSize = 42.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.5.sp
+                            letterSpacing = 1.sp
                         ),
-                        color = if (c.isDark) Color(0xFF60A5FA).copy(alpha = 0.55f) else Color(0xFF4F46E5).copy(alpha = 0.26f),
-                        modifier = Modifier.blur(8.dp)
+                        color = if (c.isDark) Color(0xFF60A5FA).copy(alpha = 0.45f) else Color(0xFF4F46E5).copy(alpha = 0.22f),
+                        modifier = Modifier.blur(6.dp)
                     )
-                    // High-readability liquid glass translucent handwriting text
                     Text(
                         text = "Learn",
                         style = TextStyle(
                             fontFamily = FontFamily.Cursive,
-                            fontSize = 54.sp,
+                            fontSize = 42.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.5.sp,
-                            brush = Brush.linearGradient(
-                                colors = if (c.isDark) {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.94f),
-                                        Color(0xFFE0E7FF).copy(alpha = 0.84f),
-                                        Color(0xFFF3E8FF).copy(alpha = 0.90f)
-                                    )
-                                } else {
-                                    listOf(
-                                        Color(0xFF1E1B4B).copy(alpha = 0.90f),
-                                        Color(0xFF3730A3).copy(alpha = 0.84f),
-                                        Color(0xFF581C87).copy(alpha = 0.88f)
-                                    )
-                                }
-                            )
-                        )
+                            letterSpacing = 1.sp
+                        ),
+                        color = c.ink
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatBadgePill(
+                        icon = Icons.Rounded.LocalFireDepartment,
+                        text = "${stats.currentStreak}d",
+                        tint = Color(0xFFFF7B00),
+                        onClick = onOpenStats
+                    )
+                    StatBadgePill(
+                        icon = Icons.Rounded.Bolt,
+                        text = "${stats.totalXp} XP",
+                        tint = Color(0xFF58CC02),
+                        onClick = onOpenStats
                     )
                 }
             }
 
-            DuolingoActionCard(
-                title = "Word List",
-                subtitle = "Browse curated GitHub vocabulary lists & add words",
-                badgeText = "EXPLORE",
-                icon = Icons.Rounded.LibraryBooks,
-                topColor = Color(0xFF58CC02),
-                bottomColor = Color(0xFF46A302),
-                depthColor = Color(0xFF3A8700),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOpenWordList()
+            // Hero Dashboard Card: Daily XP Goal + Today's SRS Review CTA
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .ambientGlow(c.glowPrimary, cornerRadius = 24.dp, blurRadius = 20.dp, offsetY = 4.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(c.bgElevated.copy(alpha = 0.94f))
+                    .border(1.dp, c.border, RoundedCornerShape(24.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "DAILY GOAL",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.6.sp,
+                            color = c.inkMuted
+                        )
+                        Text(
+                            text = "${stats.todayXp} / ${stats.dailyXpGoal} XP today",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = c.ink
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF58CC02).copy(alpha = 0.14f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${(goalProgress * 100).toInt()}%",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF2E9E44)
+                        )
+                    }
                 }
-            )
 
-            DuolingoActionCard(
-                title = "Dynamic Cards",
-                subtitle = "Smart 20-word sessions · Swipe right (known) or left",
-                badgeText = "$totalWords WORDS",
-                icon = Icons.Rounded.Style,
-                topColor = Color(0xFF1CB0F6),
-                bottomColor = Color(0xFF0096C7),
-                depthColor = Color(0xFF0077B6),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOpenDynamicCards()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(c.bgSoft)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedGoal)
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(Color(0xFF3B82F6), Color(0xFF58CC02))))
+                    )
                 }
-            )
 
-            DuolingoActionCard(
-                title = "Practise",
-                subtitle = "Dynamic Cards, Blanks, Forms, Listening & Spelling",
-                badgeText = "5 MODES",
-                icon = Icons.Rounded.FitnessCenter,
-                topColor = Color(0xFFCE82FF),
-                bottomColor = Color(0xFF9B5DE5),
-                depthColor = Color(0xFF7B2CBF),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOpenPractise()
+                // Today's SRS Review Primary CTA
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED))))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onStartSrsReview()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.20f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Today's Review (SRS)",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = if (dueCount > 0) "$dueCount words due for spaced repetition"
+                                else "All caught up! Great job",
+                                fontSize = 12.sp,
+                                color = Color.White.copy(alpha = 0.88f)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Start review",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
-            )
+            }
 
-            DuolingoActionCard(
-                title = "Known & Unknown",
-                subtitle = "$knownCount known · $unknownCount need review",
-                badgeText = "PROGRESS",
-                icon = Icons.Rounded.CheckCircle,
-                topColor = Color(0xFFFFB703),
-                bottomColor = Color(0xFFFB8500),
-                depthColor = Color(0xFFD66A00),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOpenKnownUnknown()
-                }
-            )
-        }
+            // Bento Grid Row 1: Practise (5 modes) + Word Lists
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                BentoLearnTile(
+                    title = "Practise",
+                    subtitle = "5 interactive modes",
+                    badge = "ALL DRILLS",
+                    icon = Icons.Rounded.FitnessCenter,
+                    accent = Color(0xFF9B5DE5),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenPractise()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                BentoLearnTile(
+                    title = "Word Lists",
+                    subtitle = "Curated GitHub sets",
+                    badge = "EXPLORE",
+                    icon = Icons.Rounded.LibraryBooks,
+                    accent = Color(0xFF58CC02),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenWordList()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Bento Grid Row 2: Known & Unknown + Stats & Insights
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                BentoLearnTile(
+                    title = "Mastery",
+                    subtitle = "$knownCount known · $unknownCount review",
+                    badge = "$totalWords TOTAL",
+                    icon = Icons.Rounded.CheckCircle,
+                    accent = Color(0xFF1CB0F6),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenKnownUnknown()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                BentoLearnTile(
+                    title = "Statistics",
+                    subtitle = "7-day chart & streak",
+                    badge = "INSIGHTS",
+                    icon = Icons.Rounded.BarChart,
+                    accent = Color(0xFFFF9F1C),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenStats()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun DuolingoActionCard(
-    title: String,
-    subtitle: String,
-    badgeText: String,
+private fun StatBadgePill(
     icon: ImageVector,
-    topColor: Color,
-    bottomColor: Color,
-    depthColor: Color,
+    text: String,
+    tint: Color,
     onClick: () -> Unit
 ) {
+    val c = LocalWordbookColors.current
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(c.bgElevated.copy(alpha = 0.92f))
+            .border(1.dp, c.border, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = text,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = c.ink
+        )
+    }
+}
+
+@Composable
+private fun BentoLearnTile(
+    title: String,
+    subtitle: String,
+    badge: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalWordbookColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+        targetValue = if (pressed) 0.96f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 520f),
-        label = "duoCardScale"
-    )
-    val pressOffsetY by animateFloatAsState(
-        targetValue = if (pressed) 4f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
-        label = "duoCardPressY"
+        label = "bentoScale"
     )
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
+    Column(
+        modifier = modifier
             .scale(scale)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            )
+            .ambientGlow(c.glowSubtle, cornerRadius = 22.dp, blurRadius = 14.dp, offsetY = 3.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(c.bgElevated.copy(alpha = 0.95f))
+            .border(1.dp, c.border, RoundedCornerShape(22.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(y = 5.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(depthColor)
-        )
-
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset(y = pressOffsetY.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(topColor, bottomColor)
-                    )
-                )
-                .padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(Color.White.copy(alpha = 0.22f)),
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
                 )
             }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.16f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = badgeText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White.copy(alpha = 0.95f)
-                    )
-                }
-                Text(
-                    text = title,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = subtitle,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    color = Color.White.copy(alpha = 0.90f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.size(24.dp)
+                tint = c.inkMuted,
+                modifier = Modifier.size(18.dp)
             )
         }
+
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = badge,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp,
+                color = accent
+            )
+            Text(
+                text = title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = c.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = c.inkSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/* ===================== STATS & WEEKLY CHART SCREEN ===================== */
+
+@Composable
+private fun LearnStatsScreen(
+    totalWords: Int,
+    knownCount: Int,
+    unknownCount: Int,
+    dueCount: Int,
+    stats: LearnStatsSnapshot,
+    onBack: () -> Unit
+) {
+    val c = LocalWordbookColors.current
+    val unseenCount = (totalWords - knownCount - unknownCount).coerceAtLeast(0)
+    val maxDayXp = (stats.weeklyActivity.maxOfOrNull { it.xp } ?: 0).coerceAtLeast(stats.dailyXpGoal).coerceAtLeast(20)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SmallIconButton(
+                icon = Icons.Rounded.ArrowBack,
+                contentDescription = "Back",
+                onClick = onBack
+            )
+            Column {
+                Text(
+                    text = "Statistics",
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = c.ink
+                )
+                Text(
+                    text = "Streak, XP & spaced repetition overview",
+                    fontSize = 12.5.sp,
+                    color = c.inkMuted
+                )
+            }
+        }
+
+        HorizontalDivider(thickness = 1.dp, color = c.border)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Top 2x2 Summary Metrics
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricBox("Current Streak", "${stats.currentStreak} days", Color(0xFFFF7B00), Modifier.weight(1f))
+                MetricBox("Best Streak", "${stats.bestStreak} days", Color(0xFF9B5DE5), Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricBox("Total XP", "${stats.totalXp} XP", Color(0xFF58CC02), Modifier.weight(1f))
+                MetricBox("Due Today", "$dueCount words", Color(0xFF1CB0F6), Modifier.weight(1f))
+            }
+
+            // 7-Day XP Activity Bar Chart
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(c.bgElevated)
+                    .border(1.dp, c.border, RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "LAST 7 DAYS (XP)",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.6.sp,
+                    color = c.inkMuted
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(130.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    stats.weeklyActivity.forEach { day ->
+                        val ratio = (day.xp.toFloat() / maxDayXp.toFloat()).coerceIn(0f, 1f)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Bottom
+                        ) {
+                            Text(
+                                text = if (day.xp > 0) "${day.xp}" else "",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.5.sp,
+                                color = c.inkMuted
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(22.dp)
+                                    .height((ratio * 84f).coerceAtLeast(6f).dp)
+                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                                    .background(if (day.xp >= stats.dailyXpGoal) Color(0xFF58CC02) else c.accent)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = day.dayLabel,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                color = c.inkSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Mastery Ratio Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(c.bgElevated)
+                    .border(1.dp, c.border, RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "VOCABULARY MASTERY",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.6.sp,
+                    color = c.inkMuted
+                )
+                val safeTotal = totalWords.coerceAtLeast(1).toFloat()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(CircleShape)
+                        .background(c.bgSoft)
+                ) {
+                    if (knownCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(knownCount / safeTotal)
+                                .height(10.dp)
+                                .background(Color(0xFF2E9E44))
+                        )
+                    }
+                    if (unknownCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(unknownCount / safeTotal)
+                                .height(10.dp)
+                                .background(Color(0xFFE05A47))
+                        )
+                    }
+                    if (unseenCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(unseenCount / safeTotal)
+                                .height(10.dp)
+                                .background(c.borderStrong)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Known: $knownCount", fontSize = 12.sp, color = Color(0xFF2E9E44), fontWeight = FontWeight.Medium)
+                    Text("Review: $unknownCount", fontSize = 12.sp, color = Color(0xFFE05A47), fontWeight = FontWeight.Medium)
+                    Text("Unseen: $unseenCount", fontSize = 12.sp, color = c.inkMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricBox(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalWordbookColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(c.bgElevated)
+            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label.uppercase(),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            color = c.inkMuted
+        )
+        Text(
+            text = value,
+            fontFamily = FontFamily.Serif,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Bold,
+            color = accent
+        )
     }
 }
 
@@ -682,7 +1006,7 @@ private fun KnownUnknownScreen(
                         color = c.ink
                     )
                     Text(
-                        text = "Swipe cards in Dynamic Cards to track which words you know and which need more practice.",
+                        text = "Practice words in any drill to automatically track Known and Unknown progress.",
                         fontSize = 13.5.sp,
                         lineHeight = 20.sp,
                         color = c.inkMuted,
