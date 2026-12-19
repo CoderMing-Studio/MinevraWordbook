@@ -72,6 +72,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +81,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.minevra.wordbook.data.LearnProgressStore
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordEntry
 import kotlin.math.roundToInt
@@ -145,8 +147,12 @@ fun CorrectFormsFlow(
     tags: List<TagItem>,
     unknownIds: Set<String>,
     onSpeak: (String) -> Unit,
+    onMarkKnown: (String) -> Unit = {},
+    onMarkUnknown: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val sessionSize = remember { LearnProgressStore.loadSessionSize(context) }
     val eligibleEntries = remember(allEntries) {
         allEntries.filter { hasAtLeastTwoForms(it) }
     }
@@ -162,9 +168,10 @@ fun CorrectFormsFlow(
             tags = tags,
             unknownIds = unknownIds,
             onSelectDeck = { title, selectedEntries ->
-                val built = selectedEntries
+                val allBuilt = selectedEntries
                     .shuffled()
                     .mapNotNull { buildCorrectFormsQuestion(it) }
+                val built = if (sessionSize <= 0) allBuilt else allBuilt.take(sessionSize)
                 activeTitle = title
                 activeQuestions = built
             },
@@ -175,6 +182,8 @@ fun CorrectFormsFlow(
             deckTitle = activeTitle.orEmpty(),
             questions = activeQuestions,
             onSpeak = onSpeak,
+            onMarkKnown = onMarkKnown,
+            onMarkUnknown = onMarkUnknown,
             onRestart = {
                 activeQuestions = activeQuestions.map { q ->
                     q.copy(chips = q.chips.shuffled())
@@ -194,6 +203,8 @@ private fun CorrectFormsSession(
     deckTitle: String,
     questions: List<CorrectFormsQuestion>,
     onSpeak: (String) -> Unit,
+    onMarkKnown: (String) -> Unit,
+    onMarkUnknown: (String) -> Unit,
     onRestart: () -> Unit,
     onBackToPicker: () -> Unit
 ) {
@@ -725,7 +736,12 @@ private fun CorrectFormsSession(
                                         placedBySlot[slot.posKey]?.text.equals(slot.expectedValue, ignoreCase = true)
                                     }
                                     lastCheckAllCorrect = allRight
-                                    if (allRight) perfectCount++
+                                    if (allRight) {
+                                        perfectCount++
+                                        onMarkKnown(currentQ.entry.id)
+                                    } else {
+                                        onMarkUnknown(currentQ.entry.id)
+                                    }
                                     checked = true
                                 }
                             },

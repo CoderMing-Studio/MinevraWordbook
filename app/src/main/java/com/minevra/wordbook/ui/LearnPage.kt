@@ -170,8 +170,11 @@ fun LearnPage(
             LearnRoute.PRACTISE -> PractiseScreen(
                 entries = entries,
                 tags = tags,
+                knownIds = knownIds,
                 unknownIds = unknownIds,
                 onSpeak = onSpeak,
+                onMarkKnown = onMarkKnown,
+                onMarkUnknown = onMarkUnknown,
                 onShowToast = onShowToast,
                 onBack = { route = LearnRoute.HUB }
             )
@@ -422,8 +425,8 @@ private fun LearnHubScreen(
 
             DuolingoActionCard(
                 title = "Practise",
-                subtitle = "Filling Blanks & Correct Forms interactive drills",
-                badgeText = "2 MODES",
+                subtitle = "Dynamic Cards, Blanks, Forms, Listening & Spelling",
+                badgeText = "5 MODES",
                 icon = Icons.Rounded.FitnessCenter,
                 topColor = Color(0xFFCE82FF),
                 bottomColor = Color(0xFF9B5DE5),

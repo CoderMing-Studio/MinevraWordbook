@@ -47,6 +47,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.HorizontalDivider
@@ -68,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -78,6 +82,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minevra.wordbook.data.LearnProgressStore
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordData
 import com.minevra.wordbook.data.WordEntry
@@ -87,16 +92,22 @@ import kotlin.random.Random
 
 private enum class PractiseRoute {
     HUB,
+    DYNAMIC_CARDS,
     FILLING_BLANKS,
-    CORRECT_FORMS
+    CORRECT_FORMS,
+    LISTENING,
+    SPELLING
 }
 
 @Composable
 fun PractiseScreen(
     entries: List<WordEntry>,
     tags: List<TagItem>,
+    knownIds: Set<String> = emptySet(),
     unknownIds: Set<String>,
     onSpeak: (String) -> Unit,
+    onMarkKnown: (String) -> Unit = {},
+    onMarkUnknown: (String) -> Unit = {},
     onShowToast: (String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -122,9 +133,23 @@ fun PractiseScreen(
         when (current) {
             PractiseRoute.HUB -> PractiseHubScreen(
                 entries = entries,
+                onOpenDynamicCards = { route = PractiseRoute.DYNAMIC_CARDS },
                 onOpenFillingBlanks = { route = PractiseRoute.FILLING_BLANKS },
                 onOpenCorrectForms = { route = PractiseRoute.CORRECT_FORMS },
+                onOpenListening = { route = PractiseRoute.LISTENING },
+                onOpenSpelling = { route = PractiseRoute.SPELLING },
                 onBack = onBack
+            )
+
+            PractiseRoute.DYNAMIC_CARDS -> DynamicCardsScreen(
+                entries = entries,
+                tags = tags,
+                knownIds = knownIds,
+                unknownIds = unknownIds,
+                onSpeak = onSpeak,
+                onMarkKnown = onMarkKnown,
+                onMarkUnknown = onMarkUnknown,
+                onBack = { route = PractiseRoute.HUB }
             )
 
             PractiseRoute.FILLING_BLANKS -> FillingBlanksFlow(
@@ -132,6 +157,8 @@ fun PractiseScreen(
                 tags = tags,
                 unknownIds = unknownIds,
                 onSpeak = onSpeak,
+                onMarkKnown = onMarkKnown,
+                onMarkUnknown = onMarkUnknown,
                 onBack = { route = PractiseRoute.HUB }
             )
 
@@ -140,6 +167,28 @@ fun PractiseScreen(
                 tags = tags,
                 unknownIds = unknownIds,
                 onSpeak = onSpeak,
+                onMarkKnown = onMarkKnown,
+                onMarkUnknown = onMarkUnknown,
+                onBack = { route = PractiseRoute.HUB }
+            )
+
+            PractiseRoute.LISTENING -> ListeningPracticeFlow(
+                allEntries = entries,
+                tags = tags,
+                unknownIds = unknownIds,
+                onSpeak = onSpeak,
+                onMarkKnown = onMarkKnown,
+                onMarkUnknown = onMarkUnknown,
+                onBack = { route = PractiseRoute.HUB }
+            )
+
+            PractiseRoute.SPELLING -> SpellingPracticeFlow(
+                allEntries = entries,
+                tags = tags,
+                unknownIds = unknownIds,
+                onSpeak = onSpeak,
+                onMarkKnown = onMarkKnown,
+                onMarkUnknown = onMarkUnknown,
                 onBack = { route = PractiseRoute.HUB }
             )
         }
@@ -250,8 +299,11 @@ internal fun AnswerFeedbackActionPanel(
 @Composable
 private fun PractiseHubScreen(
     entries: List<WordEntry>,
+    onOpenDynamicCards: () -> Unit,
     onOpenFillingBlanks: () -> Unit,
     onOpenCorrectForms: () -> Unit,
+    onOpenListening: () -> Unit,
+    onOpenSpelling: () -> Unit,
     onBack: () -> Unit
 ) {
     val c = LocalWordbookColors.current
@@ -310,6 +362,20 @@ private fun PractiseHubScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             PractiseModeCard(
+                title = "Dynamic Cards",
+                subtitle = "Swipe cards right (known) or left (unknown) with tap-to-reveal details",
+                badge = "${entries.size} READY",
+                icon = Icons.Rounded.Style,
+                topColor = Color(0xFF1CB0F6),
+                bottomColor = Color(0xFF0096C7),
+                depthColor = Color(0xFF0077B6),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenDynamicCards()
+                }
+            )
+
+            PractiseModeCard(
                 title = "Filling Blanks",
                 subtitle = "Complete real example sentences by picking the right word from 2 choices",
                 badge = "$withExampleCount READY",
@@ -334,6 +400,34 @@ private fun PractiseHubScreen(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onOpenCorrectForms()
+                }
+            )
+
+            PractiseModeCard(
+                title = "Listening",
+                subtitle = "Hear pronunciation offline and choose or spell the word (mixed mode)",
+                badge = "${entries.size} READY",
+                icon = Icons.Rounded.Headphones,
+                topColor = Color(0xFF58CC02),
+                bottomColor = Color(0xFF38B000),
+                depthColor = Color(0xFF2B8A00),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenListening()
+                }
+            )
+
+            PractiseModeCard(
+                title = "Spelling",
+                subtitle = "See the meaning and type the word using the theme-matched QWERTY keyboard",
+                badge = "${entries.count { it.primaryMeaning.isNotBlank() }} READY",
+                icon = Icons.Rounded.Keyboard,
+                topColor = Color(0xFFFFB703),
+                bottomColor = Color(0xFFFB8500),
+                depthColor = Color(0xFFD66A00),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenSpelling()
                 }
             )
         }
@@ -540,8 +634,12 @@ private fun FillingBlanksFlow(
     tags: List<TagItem>,
     unknownIds: Set<String>,
     onSpeak: (String) -> Unit,
+    onMarkKnown: (String) -> Unit,
+    onMarkUnknown: (String) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val sessionSize = remember { LearnProgressStore.loadSessionSize(context) }
     val entriesWithExamples = remember(allEntries) {
         allEntries.filter { it.example.isNotBlank() }
     }
@@ -557,9 +655,10 @@ private fun FillingBlanksFlow(
             tags = tags,
             unknownIds = unknownIds,
             onSelectDeck = { title, selectedEntries ->
-                val built = selectedEntries
+                val allBuilt = selectedEntries
                     .shuffled()
                     .mapNotNull { buildFillBlankQuestion(it, allEntries) }
+                val built = if (sessionSize <= 0) allBuilt else allBuilt.take(sessionSize)
                 activeTitle = title
                 activeQuestions = built
             },
@@ -570,6 +669,8 @@ private fun FillingBlanksFlow(
             deckTitle = activeTitle.orEmpty(),
             questions = activeQuestions,
             onSpeak = onSpeak,
+            onMarkKnown = onMarkKnown,
+            onMarkUnknown = onMarkUnknown,
             onRestart = { activeQuestions = activeQuestions.shuffled() },
             onBackToPicker = {
                 activeTitle = null
@@ -584,6 +685,8 @@ private fun FillingBlanksSession(
     deckTitle: String,
     questions: List<FillBlankQuestion>,
     onSpeak: (String) -> Unit,
+    onMarkKnown: (String) -> Unit,
+    onMarkUnknown: (String) -> Unit,
     onRestart: () -> Unit,
     onBackToPicker: () -> Unit
 ) {
@@ -939,6 +1042,9 @@ private fun FillingBlanksSession(
                                         selectedOption = option
                                         if (option == q.correctAnswer) {
                                             correctCount++
+                                            onMarkKnown(q.entry.id)
+                                        } else {
+                                            onMarkUnknown(q.entry.id)
                                         }
                                     }
                                     .padding(horizontal = 20.dp, vertical = 18.dp),
