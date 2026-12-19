@@ -10,7 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -42,6 +44,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Delete
@@ -322,6 +326,8 @@ fun SettingsFullScreen(
     onSelectTheme: (AppThemeOption) -> Unit,
     fontOption: AppFontOption,
     onSelectFont: (AppFontOption) -> Unit,
+    headwordFontOption: HeadwordFontOption,
+    onSelectHeadwordFont: (HeadwordFontOption) -> Unit,
     fontSizeStep: Int,
     onSelectFontSizeStep: (Int) -> Unit,
     glowEnabled: Boolean,
@@ -677,8 +683,11 @@ fun SettingsFullScreen(
                                 }
                             }
 
+                            var bodyFontExpanded by remember { mutableStateOf(false) }
+                            var headwordFontExpanded by remember { mutableStateOf(false) }
+
                             Text(
-                                text = "FONT FAMILY",
+                                text = "FONTS",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.5.sp,
                                 letterSpacing = 0.6.sp,
@@ -686,22 +695,28 @@ fun SettingsFullScreen(
                                 modifier = Modifier.padding(start = 4.dp)
                             )
                             SettingsCardGroup {
-                                AppFontOption.entries.forEachIndexed { idx, opt ->
-                                    val selected = fontOption == opt
+                                // Collapsible App Font Picker
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            bodyFontExpanded = !bodyFontExpanded
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSelectFont(opt)
-                                            }
-                                            .padding(horizontal = 16.dp, vertical = 13.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(c.bgSoft),
+                                            contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.FontDownload,
@@ -709,36 +724,165 @@ fun SettingsFullScreen(
                                                 tint = c.ink,
                                                 modifier = Modifier.size(18.dp)
                                             )
-                                            Text(
-                                                text = opt.label,
-                                                fontSize = 15.sp,
-                                                fontFamily = opt.toFontFamily(),
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                                color = c.ink
-                                            )
                                         }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = opt.sampleText,
-                                                fontSize = 13.sp,
-                                                fontFamily = opt.toFontFamily(),
-                                                color = c.inkMuted
-                                            )
-                                            if (selected) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = "Selected",
-                                                    tint = c.accent,
-                                                    modifier = Modifier.size(19.dp)
+                                        Column {
+                                            Text("App Font", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.ink)
+                                            Text(fontOption.label, fontSize = 12.sp, color = c.inkMuted)
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = if (bodyFontExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = c.inkMuted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                AnimatedVisibility(
+                                    visible = bodyFontExpanded,
+                                    enter = fadeIn(FastMotion.fastTween(140)) + expandVertically(FastMotion.snappySpring()),
+                                    exit = fadeOut(FastMotion.fastTween(100)) + shrinkVertically(FastMotion.fastTween(120))
+                                ) {
+                                    Column {
+                                        AppFontOption.entries.forEach { opt ->
+                                            val selected = fontOption == opt
+                                            HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSelectFont(opt)
+                                                    }
+                                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = opt.label,
+                                                    fontSize = 14.5.sp,
+                                                    fontFamily = opt.toFontFamily(),
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                    color = c.ink
                                                 )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = opt.sampleText,
+                                                        fontSize = 13.sp,
+                                                        fontFamily = opt.toFontFamily(),
+                                                        color = c.inkMuted
+                                                    )
+                                                    if (selected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = "Selected",
+                                                            tint = c.accent,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                    if (idx < AppFontOption.entries.lastIndex) {
-                                        HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                }
+
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+
+                                // Collapsible Headword Serif Font Picker
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            headwordFontExpanded = !headwordFontExpanded
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(c.bgSoft),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Aa",
+                                                fontFamily = headwordFontOption.toFontFamily(),
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = c.ink
+                                            )
+                                        }
+                                        Column {
+                                            Text("Headword Font (Serif)", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.ink)
+                                            Text(headwordFontOption.label, fontSize = 12.sp, color = c.inkMuted)
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = if (headwordFontExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = c.inkMuted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                AnimatedVisibility(
+                                    visible = headwordFontExpanded,
+                                    enter = fadeIn(FastMotion.fastTween(140)) + expandVertically(FastMotion.snappySpring()),
+                                    exit = fadeOut(FastMotion.fastTween(100)) + shrinkVertically(FastMotion.fastTween(120))
+                                ) {
+                                    Column {
+                                        HeadwordFontOption.entries.forEach { opt ->
+                                            val selected = headwordFontOption == opt
+                                            HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSelectHeadwordFont(opt)
+                                                    }
+                                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = opt.label,
+                                                    fontSize = 15.sp,
+                                                    fontFamily = opt.toFontFamily(),
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                    color = c.ink
+                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = opt.sampleText,
+                                                        fontSize = 13.5.sp,
+                                                        fontFamily = opt.toFontFamily(),
+                                                        color = c.inkMuted
+                                                    )
+                                                    if (selected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = "Selected",
+                                                            tint = c.accent,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -874,7 +1018,7 @@ fun SettingsFullScreen(
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.NotificationsActive,
                                     title = "Study Reminder",
-                                    subtitle = if (reminderSettings.enabled) "Daily at ${reminderSettings.formattedTime}" else "Off · Stay consistent with SRS",
+                                    subtitle = if (reminderSettings.enabled) "Daily at ${reminderSettings.formattedTime}" else "Off · Daily study reminder",
                                     checked = reminderSettings.enabled,
                                     onCheckedChange = { enable ->
                                         if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

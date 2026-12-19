@@ -21,6 +21,7 @@ import com.minevra.wordbook.data.TtsManager
 import com.minevra.wordbook.data.WordbookStorage
 import com.minevra.wordbook.ui.AppFontOption
 import com.minevra.wordbook.ui.AppThemeOption
+import com.minevra.wordbook.ui.HeadwordFontOption
 import com.minevra.wordbook.ui.MinevraWordbookTheme
 import com.minevra.wordbook.ui.WordbookApp
 
@@ -48,6 +49,9 @@ class MainActivity : ComponentActivity() {
             var fontOption by remember {
                 mutableStateOf(AppFontOption.fromKey(storage.loadFontId()))
             }
+            var headwordFontOption by remember {
+                mutableStateOf(HeadwordFontOption.fromKey(storage.loadHeadwordFontId()))
+            }
             var fontSizeStep by remember {
                 mutableIntStateOf(storage.loadFontSizeStep())
             }
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
                 themeOption = themeOption,
                 glowEnabled = glowEnabled,
                 fontOption = fontOption,
+                headwordFontOption = headwordFontOption,
                 fontSizeStep = fontSizeStep
             ) {
                 WordbookApp(
@@ -86,6 +91,11 @@ class MainActivity : ComponentActivity() {
                     onSelectFont = { next ->
                         fontOption = next
                         storage.saveFontId(next.key)
+                    },
+                    headwordFontOption = headwordFontOption,
+                    onSelectHeadwordFont = { next ->
+                        headwordFontOption = next
+                        storage.saveHeadwordFontId(next.key)
                     },
                     fontSizeStep = fontSizeStep,
                     onSelectFontSizeStep = { step ->

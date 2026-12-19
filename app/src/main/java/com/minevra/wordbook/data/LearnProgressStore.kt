@@ -228,13 +228,6 @@ object LearnProgressStore {
         val yesterday = dayKeyOffset(1).first
         val lastActive = prefs.getString(KEY_LAST_ACTIVE_DAY, null)
 
-        var streak = prefs.getInt(KEY_STREAK_CURRENT, 0)
-        var best = prefs.getInt(KEY_STREAK_BEST, 0)
-        if (lastActive != today) {
-            streak = if (lastActive == yesterday) streak + 1 else 1
-            if (streak > best) best = streak
-        }
-
         val totalXp = prefs.getInt(KEY_TOTAL_XP, 0) + xpDelta
         val totalReviews = prefs.getInt(KEY_TOTAL_REVIEWS, 0) + reviewDelta
 
@@ -244,18 +237,30 @@ object LearnProgressStore {
             JSONObject()
         }
         val dayObj = logObj.optJSONObject(today) ?: JSONObject()
+        val newTodayReviews = dayObj.optInt("rev", 0) + reviewDelta
         dayObj.put("xp", dayObj.optInt("xp", 0) + xpDelta)
-        dayObj.put("rev", dayObj.optInt("rev", 0) + reviewDelta)
+        dayObj.put("rev", newTodayReviews)
         logObj.put(today, dayObj)
 
-        prefs.edit()
+        var streak = prefs.getInt(KEY_STREAK_CURRENT, 0)
+        var best = prefs.getInt(KEY_STREAK_BEST, 0)
+        var updatedLastActive = lastActive
+        if (newTodayReviews >= 10 && lastActive != today) {
+            streak = if (lastActive == yesterday) streak + 1 else 1
+            if (streak > best) best = streak
+            updatedLastActive = today
+        }
+
+        val editor = prefs.edit()
             .putInt(KEY_TOTAL_XP, totalXp)
             .putInt(KEY_TOTAL_REVIEWS, totalReviews)
             .putInt(KEY_STREAK_CURRENT, streak)
             .putInt(KEY_STREAK_BEST, best)
-            .putString(KEY_LAST_ACTIVE_DAY, today)
             .putString(KEY_DAILY_LOG, logObj.toString())
-            .apply()
+        if (updatedLastActive != null) {
+            editor.putString(KEY_LAST_ACTIVE_DAY, updatedLastActive)
+        }
+        editor.apply()
     }
 
     fun loadStats(context: Context): LearnStatsSnapshot {

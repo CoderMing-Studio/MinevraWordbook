@@ -348,7 +348,7 @@ fun WordEntryCard(
                 }
                 Text(
                     text = headword,
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = LocalHeadwordFontFamily.current,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Medium,
                     color = c.ink,
@@ -799,7 +799,7 @@ fun EntryViewSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = headword,
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = LocalHeadwordFontFamily.current,
                             fontSize = 29.sp,
                             fontWeight = FontWeight.Medium,
                             lineHeight = 34.sp,

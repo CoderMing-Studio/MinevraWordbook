@@ -20,9 +20,19 @@ object AppMetadata {
     const val WEBSITE_URL = "https://www.coderming.com/"
     const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
     const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
-    const val CURRENT_VERSION = "1.3.0"
+    const val CURRENT_VERSION = "1.3.1"
 
     val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.3.1",
+            date = "December 2026",
+            highlights = listOf(
+                "Removed Burgundy theme and Learn background glow for a cleaner, calmer look.",
+                "Added separate Serif Headword Font selector and animated collapsible font pickers in Appearance.",
+                "Added smooth horizontal morph transition between Minevra Wordbook and Minevra Learn headers.",
+                "Updated daily streak to require 10 reviewed words per day and added optional one-tap Word Improvements for existing entries."
+            )
+        ),
         ChangelogEntry(
             version = "1.3.0",
             date = "December 2026",

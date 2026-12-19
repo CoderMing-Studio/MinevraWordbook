@@ -239,107 +239,58 @@ private fun LearnHubScreen(
     val c = LocalWordbookColors.current
     val haptic = LocalHapticFeedback.current
 
-    val baseVerticalGradient = if (c.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF16133A),
-                Color(0xFF1A1742),
-                Color(0xFF131324),
-                c.bg
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFE0E7FF),
-                Color(0xFFEDE9FE),
-                Color(0xFFF5F3FF),
-                c.bg
-            )
-        )
-    }
-
-    val topBlueGlow = Brush.radialGradient(
-        colors = listOf(
-            if (c.isDark) Color(0xFF3B82F6).copy(alpha = 0.40f) else Color(0xFF60A5FA).copy(alpha = 0.36f),
-            Color.Transparent
-        ),
-        center = Offset(220f, 160f),
-        radius = 760f
-    )
-
-    val topPurpleGlow = Brush.radialGradient(
-        colors = listOf(
-            if (c.isDark) Color(0xFF9333EA).copy(alpha = 0.42f) else Color(0xFFA855F7).copy(alpha = 0.32f),
-            Color.Transparent
-        ),
-        center = Offset(880f, 340f),
-        radius = 820f
-    )
-
-    val targetGlowAlpha = if (pagerProgress > 0.72f) 1f else 0f
-    val glowAlpha by animateFloatAsState(
-        targetValue = targetGlowAlpha,
-        animationSpec = tween(durationMillis = 260),
-        label = "learnGlowAlpha"
-    )
-
     val goalProgress = (stats.todayXp.toFloat() / stats.dailyXpGoal.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     val animatedGoal by animateFloatAsState(
         targetValue = goalProgress,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f),
         label = "dailyGoalProgress"
     )
+    val morphOffset = ((1f - pagerProgress.coerceIn(0f, 1f)) * 28f)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(c.bg)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(glowAlpha)
-                .background(baseVerticalGradient)
-                .background(topBlueGlow)
-                .background(topPurpleGlow)
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 104.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top Row: Liquid-Glass Learn Title + Streak & XP pills
+            // Top Row: "Minevra Learn" matching "Minevra Wordbook" with horizontal swipe morph
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.CenterStart) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f).padding(end = 6.dp)
+                ) {
                     Text(
-                        text = "Learn",
-                        style = TextStyle(
-                            fontFamily = FontFamily.Cursive,
-                            fontSize = 42.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        ),
-                        color = if (c.isDark) Color(0xFF60A5FA).copy(alpha = 0.45f) else Color(0xFF4F46E5).copy(alpha = 0.22f),
-                        modifier = Modifier.blur(6.dp)
+                        text = "Minevra",
+                        fontFamily = LocalHeadwordFontFamily.current,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.ink,
+                        letterSpacing = (-0.4).sp,
+                        maxLines = 1
                     )
                     Text(
                         text = "Learn",
-                        style = TextStyle(
-                            fontFamily = FontFamily.Cursive,
-                            fontSize = 42.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        ),
-                        color = c.ink
+                        fontFamily = LocalHeadwordFontFamily.current,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.accent,
+                        letterSpacing = (-0.4).sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .alpha(pagerProgress.coerceIn(0.25f, 1f))
+                            .padding(start = morphOffset.dp)
                     )
                 }
 
@@ -457,13 +408,13 @@ private fun LearnHubScreen(
                         }
                         Column {
                             Text(
-                                text = "Today's Review (SRS)",
+                                text = "Today's Review",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Text(
-                                text = if (dueCount > 0) "$dueCount words due for spaced repetition"
+                                text = if (dueCount > 0) "$dueCount words ready for review"
                                 else "All caught up! Great job",
                                 fontSize = 12.sp,
                                 color = Color.White.copy(alpha = 0.88f)
@@ -715,7 +666,7 @@ private fun LearnStatsScreen(
                     color = c.ink
                 )
                 Text(
-                    text = "Streak, XP & spaced repetition overview",
+                    text = "Streak, XP & mastery overview",
                     fontSize = 12.5.sp,
                     color = c.inkMuted
                 )

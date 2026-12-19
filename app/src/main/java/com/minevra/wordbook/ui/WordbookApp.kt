@@ -62,6 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -113,6 +114,8 @@ fun WordbookApp(
     onSelectTheme: (AppThemeOption) -> Unit,
     fontOption: AppFontOption,
     onSelectFont: (AppFontOption) -> Unit,
+    headwordFontOption: HeadwordFontOption,
+    onSelectHeadwordFont: (HeadwordFontOption) -> Unit,
     fontSizeStep: Int,
     onSelectFontSizeStep: (Int) -> Unit,
     glowEnabled: Boolean,
@@ -137,6 +140,7 @@ fun WordbookApp(
     var knownWordIds by remember { mutableStateOf(LearnProgressStore.loadKnownIds(context)) }
     var unknownWordIds by remember { mutableStateOf(LearnProgressStore.loadUnknownIds(context)) }
     var learnStats by remember { mutableStateOf(LearnProgressStore.loadStats(context)) }
+    var dismissedUpgradeBanner by remember { mutableStateOf(false) }
     var reminderSettings by remember { mutableStateOf(ReminderScheduler.load(context)) }
     var activeTagId by remember { mutableStateOf("all") }
     var searchQuery by remember { mutableStateOf("") }
@@ -692,24 +696,35 @@ fun WordbookApp(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            var useShortTitle by remember { mutableStateOf(false) }
-                            Text(
-                                text = if (useShortTitle) "Wordbook" else "Minevra Wordbook",
-                                fontFamily = FontFamily.Serif,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = c.ink,
-                                letterSpacing = (-0.4).sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                onTextLayout = { result ->
-                                    if (!useShortTitle && result.hasVisualOverflow) {
-                                        useShortTitle = true
-                                    }
-                                },
+                            val swipeProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier.weight(1f, fill = false)
-                            )
+                            ) {
+                                Text(
+                                    text = "Minevra",
+                                    fontFamily = LocalHeadwordFontFamily.current,
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = c.ink,
+                                    letterSpacing = (-0.4).sp,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "Wordbook",
+                                    fontFamily = LocalHeadwordFontFamily.current,
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = c.ink,
+                                    letterSpacing = (-0.4).sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .alpha((1f - swipeProgress * 0.75f).coerceIn(0.25f, 1f))
+                                        .offset(x = (-swipeProgress * 18f).dp)
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -925,6 +940,80 @@ fun WordbookApp(
                     ),
                     verticalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
+                    val upgradableCount = entries.count { e ->
+                        e.type == com.minevra.wordbook.data.EntryType.WORD &&
+                            (e.inflections == null || !e.inflections.hasAny)
+                    }
+                    if (!dismissedUpgradeBanner && upgradableCount > 0 && searchQuery.isBlank() && activeTagId == "all" && !selectionMode) {
+                        item(key = "word_improvements_banner") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(c.bgElevated)
+                                    .border(1.dp, c.borderStrong, RoundedCornerShape(16.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Word Improvements Available",
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = c.ink
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss",
+                                        tint = c.inkMuted,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clickable { dismissedUpgradeBanner = true }
+                                    )
+                                }
+                                Text(
+                                    text = "$upgradableCount existing ${if (upgradableCount == 1) "word" else "words"} can be upgraded with automatic inflections (plural, -ing, -ed, comparative).",
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp,
+                                    color = c.inkSecondary
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PrimaryPillButton(
+                                        text = "Update Words",
+                                        onClick = {
+                                            scope.launch {
+                                                val upgraded = withContext(Dispatchers.Default) {
+                                                    entries.map { e ->
+                                                        if (e.type == com.minevra.wordbook.data.EntryType.WORD &&
+                                                            (e.inflections == null || !e.inflections.hasAny)
+                                                        ) {
+                                                            val infl = dictionaryEngine.extractInflections(e.word, e.forms)
+                                                            if (infl.hasAny) e.copy(inflections = infl) else e
+                                                        } else e
+                                                    }
+                                                }
+                                                entries = upgraded
+                                                storage.saveEntries(entries)
+                                                dismissedUpgradeBanner = true
+                                                showToast("Updated $upgradableCount words with inflections")
+                                            }
+                                        },
+                                        verticalPadding = 8.dp,
+                                        horizontalPadding = 16.dp
+                                    )
+                                    SecondaryPillButton(
+                                        text = "Later",
+                                        onClick = { dismissedUpgradeBanner = true }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     items(items = filteredEntries, key = { it.id }) { entry ->
                         val visibleTagNames = if (activeTagId == "all") {
                             tagNamesOf(entry.tagIds)
@@ -1350,6 +1439,8 @@ fun WordbookApp(
             onSelectTheme = onSelectTheme,
             fontOption = fontOption,
             onSelectFont = onSelectFont,
+            headwordFontOption = headwordFontOption,
+            onSelectHeadwordFont = onSelectHeadwordFont,
             fontSizeStep = fontSizeStep,
             onSelectFontSizeStep = onSelectFontSizeStep,
             glowEnabled = glowEnabled,

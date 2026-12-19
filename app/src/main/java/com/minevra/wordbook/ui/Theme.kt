@@ -43,12 +43,13 @@ enum class AppThemeOption(
     PURE_WHITE("pure_white", "Pure White", "Crisp bright white surfaces", false, Color(0xFF111827), Color(0xFFFFFFFF)),
     WARM_PAPER("warm_paper", "Warm Paper", "Classic soft paper tone", false, Color(0xFF1D1C1A), Color(0xFFFAF9F5)),
     DARK("dark", "Dark", "Warm monochrome dark surfaces", true, Color(0xFFF2F0E9), Color(0xFF191918)),
-    CORAL_PINK("coral_pink", "Coral Pink", "Soft blush with coral accents", false, Color(0xFFFF887A), Color(0xFFFFF3F1)),
-    BURGUNDY("burgundy", "Burgundy", "Deep wine dark theme", true, Color(0xFFB44446), Color(0xFF64242F));
+    CORAL_PINK("coral_pink", "Coral Pink", "Soft blush with coral accents", false, Color(0xFFFF887A), Color(0xFFFFF3F1));
 
     companion object {
-        fun fromKey(key: String?): AppThemeOption =
-            entries.firstOrNull { it.key == key } ?: WARM_PAPER
+        fun fromKey(key: String?): AppThemeOption = when (key) {
+            "burgundy" -> DARK
+            else -> entries.firstOrNull { it.key == key } ?: WARM_PAPER
+        }
     }
 }
 
@@ -86,6 +87,38 @@ enum class AppFontOption(
     companion object {
         fun fromKey(key: String?): AppFontOption =
             entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+enum class HeadwordFontOption(
+    val key: String,
+    val label: String,
+    val sampleText: String
+) {
+    DEFAULT_SERIF("default_serif", "Classic Serif", "Wordbook"),
+    NOTO_SERIF("noto_serif", "Noto Serif", "Wordbook"),
+    LIBERATION_SERIF("liberation_serif", "Liberation Serif", "Wordbook"),
+    DEJAVU_SERIF("dejavu_serif", "DejaVu Serif", "Wordbook");
+
+    fun toFontFamily(): FontFamily = when (this) {
+        DEFAULT_SERIF -> FontFamily.Serif
+        NOTO_SERIF -> FontFamily(
+            Font(R.font.noto_serif_regular, FontWeight.Normal),
+            Font(R.font.noto_serif_bold, FontWeight.Bold)
+        )
+        LIBERATION_SERIF -> FontFamily(
+            Font(R.font.liberation_serif_regular, FontWeight.Normal),
+            Font(R.font.liberation_serif_bold, FontWeight.Bold)
+        )
+        DEJAVU_SERIF -> FontFamily(
+            Font(R.font.dejavu_serif_regular, FontWeight.Normal),
+            Font(R.font.dejavu_serif_bold, FontWeight.Bold)
+        )
+    }
+
+    companion object {
+        fun fromKey(key: String?): HeadwordFontOption =
+            entries.firstOrNull { it.key == key } ?: DEFAULT_SERIF
     }
 }
 
@@ -234,12 +267,12 @@ fun colorsForTheme(option: AppThemeOption): WordbookColors = when (option) {
     AppThemeOption.WARM_PAPER -> LightWordbookColors
     AppThemeOption.DARK -> DarkWordbookColors
     AppThemeOption.CORAL_PINK -> CoralPinkWordbookColors
-    AppThemeOption.BURGUNDY -> BurgundyWordbookColors
 }
 
 val LocalWordbookColors = staticCompositionLocalOf { LightWordbookColors }
 val LocalGlowEnabled = staticCompositionLocalOf { true }
 val LocalAppFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
+val LocalHeadwordFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Serif }
 
 // Ultra-snappy Claude-inspired motion tokens
 object FastMotion {
@@ -265,6 +298,7 @@ fun MinevraWordbookTheme(
     darkTheme: Boolean = themeOption.isDark,
     glowEnabled: Boolean = true,
     fontOption: AppFontOption = AppFontOption.DEFAULT,
+    headwordFontOption: HeadwordFontOption = HeadwordFontOption.DEFAULT_SERIF,
     fontSizeStep: Int = 0,
     content: @Composable () -> Unit
 ) {
@@ -309,11 +343,13 @@ fun MinevraWordbookTheme(
         fontScale = baseDensity.fontScale * AppFontScale.multiplierFor(fontSizeStep)
     )
     val fontFamily = fontOption.toFontFamily()
+    val headwordFontFamily = headwordFontOption.toFontFamily()
 
     CompositionLocalProvider(
         LocalWordbookColors provides colors,
         LocalGlowEnabled provides glowEnabled,
         LocalAppFontFamily provides fontFamily,
+        LocalHeadwordFontFamily provides headwordFontFamily,
         LocalDensity provides scaledDensity
     ) {
         ProvideTextStyle(value = TextStyle(fontFamily = fontFamily)) {

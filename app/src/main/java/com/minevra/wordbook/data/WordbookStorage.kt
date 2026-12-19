@@ -28,6 +28,7 @@ class WordbookStorage(context: Context) {
         private const val KEY_DARK_THEME = "dark_theme_v1"
         private const val KEY_THEME_ID = "theme_id_v1"
         private const val KEY_FONT_ID = "font_id_v1"
+        private const val KEY_HEADWORD_FONT_ID = "headword_font_id_v1"
         private const val KEY_FONT_SIZE_STEP = "font_size_step_v1"
         private const val KEY_GLOW_ENABLED = "glow_enabled_v1"
         private const val KEY_TRASH = "trash_json_v1"
@@ -58,6 +59,13 @@ class WordbookStorage(context: Context) {
 
     fun saveFontId(fontId: String) {
         prefs.edit().putString(KEY_FONT_ID, fontId).apply()
+    }
+
+    fun loadHeadwordFontId(): String =
+        prefs.getString(KEY_HEADWORD_FONT_ID, "default_serif").orEmpty().ifBlank { "default_serif" }
+
+    fun saveHeadwordFontId(fontId: String) {
+        prefs.edit().putString(KEY_HEADWORD_FONT_ID, fontId).apply()
     }
 
     fun loadFontSizeStep(): Int = prefs.getInt(KEY_FONT_SIZE_STEP, 0).coerceIn(-1, 2)
