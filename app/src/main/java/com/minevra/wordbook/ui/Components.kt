@@ -112,6 +112,7 @@ import com.minevra.wordbook.data.AiBatchMode
 import com.minevra.wordbook.data.DictionaryEngine
 import com.minevra.wordbook.data.EntryType
 import com.minevra.wordbook.data.InstalledAiApp
+import com.minevra.wordbook.data.InflectedForms
 import com.minevra.wordbook.data.IrregularForms
 import com.minevra.wordbook.data.OnlineWordLookup
 import com.minevra.wordbook.data.SetupUiState
@@ -835,6 +836,23 @@ fun EntryViewSheet(
                                         WordForms.splitValues(f.verb).forEach { v -> FormPill("VERB", v) { onSpeak(v) } }
                                         WordForms.splitValues(f.adjective).forEach { v -> FormPill("ADJ", v) { onSpeak(v) } }
                                         WordForms.splitValues(f.adverb).forEach { v -> FormPill("ADV", v) { onSpeak(v) } }
+                                    }
+                                }
+                            }
+                            val infl = current.inflections
+                            if (infl != null && infl.hasAny) {
+                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    FieldHeader("INFLECTIONS", "Tap to listen")
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (infl.plural.isNotBlank()) FormPill("PLURAL", infl.plural) { onSpeak(infl.plural) }
+                                        if (infl.thirdPerson.isNotBlank()) FormPill("3SG", infl.thirdPerson) { onSpeak(infl.thirdPerson) }
+                                        if (infl.presentParticiple.isNotBlank()) FormPill("-ING", infl.presentParticiple) { onSpeak(infl.presentParticiple) }
+                                        if (infl.pastTense.isNotBlank()) FormPill("-ED", infl.pastTense) { onSpeak(infl.pastTense) }
+                                        if (infl.comparative.isNotBlank()) FormPill("COMP", infl.comparative) { onSpeak(infl.comparative) }
+                                        if (infl.superlative.isNotBlank()) FormPill("SUP", infl.superlative) { onSpeak(infl.superlative) }
                                     }
                                 }
                             }
@@ -1847,6 +1865,14 @@ fun EntryBottomSheet(
     var formAdv by remember { mutableStateOf("") }
     var wordFormHint by remember { mutableStateOf("Auto-detects forms offline") }
 
+    var inflPlural by remember { mutableStateOf("") }
+    var inflThirdPerson by remember { mutableStateOf("") }
+    var inflIng by remember { mutableStateOf("") }
+    var inflPast by remember { mutableStateOf("") }
+    var inflComp by remember { mutableStateOf("") }
+    var inflSup by remember { mutableStateOf("") }
+    var showInflectionEditor by remember { mutableStateOf(false) }
+
     var phrasalText by remember { mutableStateOf("") }
     var phrasalTag by remember { mutableStateOf("") }
 
@@ -1896,6 +1922,16 @@ fun EntryBottomSheet(
                 formAdj = editingEntry.forms?.adjective ?: ""
                 formAdv = editingEntry.forms?.adverb ?: ""
                 wordFormHint = "Auto-detects forms offline"
+                val existingInfl = editingEntry.inflections ?: if (editingEntry.type == EntryType.WORD) {
+                    dictionaryEngine.extractInflections(editingEntry.word, editingEntry.forms)
+                } else null
+                inflPlural = existingInfl?.plural ?: ""
+                inflThirdPerson = existingInfl?.thirdPerson ?: ""
+                inflIng = existingInfl?.presentParticiple ?: ""
+                inflPast = existingInfl?.pastTense ?: ""
+                inflComp = existingInfl?.comparative ?: ""
+                inflSup = existingInfl?.superlative ?: ""
+                showInflectionEditor = false
 
                 phrasalText = if (editingEntry.type == EntryType.PHRASAL) editingEntry.word else ""
                 phrasalTag = editingEntry.phrasalTag
@@ -1917,6 +1953,13 @@ fun EntryBottomSheet(
                 formAdj = ""
                 formAdv = ""
                 wordFormHint = "Auto-detects forms offline"
+                inflPlural = ""
+                inflThirdPerson = ""
+                inflIng = ""
+                inflPast = ""
+                inflComp = ""
+                inflSup = ""
+                showInflectionEditor = false
                 phrasalText = ""
                 phrasalTag = ""
                 irregV1 = ""
@@ -1959,6 +2002,13 @@ fun EntryBottomSheet(
                             formVerb = forms.verb
                             formAdj = forms.adjective
                             formAdv = forms.adverb
+                            val autoInfl = dictionaryEngine.extractInflections(rawPrefill, forms)
+                            inflPlural = autoInfl.plural
+                            inflThirdPerson = autoInfl.thirdPerson
+                            inflIng = autoInfl.presentParticiple
+                            inflPast = autoInfl.pastTense
+                            inflComp = autoInfl.comparative
+                            inflSup = autoInfl.superlative
                             wordFormHint = if (matched) "Forms detected (editable)" else "Enter forms manually if needed"
                             selectedTagIds.add(if (activeTagId != "all") activeTagId else "general")
                         }
@@ -2008,6 +2058,13 @@ fun EntryBottomSheet(
         formVerb = forms.verb
         formAdj = forms.adjective
         formAdv = forms.adverb
+        val infl = dictionaryEngine.extractInflections(word, forms)
+        inflPlural = infl.plural
+        inflThirdPerson = infl.thirdPerson
+        inflIng = infl.presentParticiple
+        inflPast = infl.pastTense
+        inflComp = infl.comparative
+        inflSup = infl.superlative
         wordFormHint = if (matched) "Forms detected (editable)" else "Enter forms manually if needed"
     }
 
@@ -2252,6 +2309,12 @@ fun EntryBottomSheet(
                                             formVerb = ""
                                             formAdj = ""
                                             formAdv = ""
+                                            inflPlural = ""
+                                            inflThirdPerson = ""
+                                            inflIng = ""
+                                            inflPast = ""
+                                            inflComp = ""
+                                            inflSup = ""
                                             wordFormHint = "Auto-detects forms offline"
                                             wordSugs = emptyList()
                                         }
@@ -2290,6 +2353,74 @@ fun EntryBottomSheet(
                                 ) {
                                     MiniFormField("ADJECTIVE", formAdj, { formAdj = it }, Modifier.weight(1f))
                                     MiniFormField("ADVERB", formAdv, { formAdv = it }, Modifier.weight(1f))
+                                }
+                            }
+
+                            val hasAnyInfl = inflPlural.isNotBlank() || inflThirdPerson.isNotBlank() ||
+                                inflIng.isNotBlank() || inflPast.isNotBlank() ||
+                                inflComp.isNotBlank() || inflSup.isNotBlank()
+                            if (hasAnyInfl || showInflectionEditor || wordText.trim().length >= 2) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "INFLECTIONS (AUTO)",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.5.sp,
+                                            letterSpacing = 0.5.sp,
+                                            color = c.inkMuted
+                                        )
+                                        Text(
+                                            text = if (showInflectionEditor) "Done" else "Edit",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = c.ink,
+                                            modifier = Modifier.clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                showInflectionEditor = !showInflectionEditor
+                                            }
+                                        )
+                                    }
+                                    if (!showInflectionEditor) {
+                                        if (hasAnyInfl) {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                if (inflPlural.isNotBlank()) FormPill("PL", inflPlural)
+                                                if (inflThirdPerson.isNotBlank()) FormPill("3SG", inflThirdPerson)
+                                                if (inflIng.isNotBlank()) FormPill("-ING", inflIng)
+                                                if (inflPast.isNotBlank()) FormPill("-ED", inflPast)
+                                                if (inflComp.isNotBlank()) FormPill("COMP", inflComp)
+                                                if (inflSup.isNotBlank()) FormPill("SUP", inflSup)
+                                            }
+                                        }
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            MiniFormField("PLURAL", inflPlural, { inflPlural = it }, Modifier.weight(1f))
+                                            MiniFormField("3SG (-S)", inflThirdPerson, { inflThirdPerson = it }, Modifier.weight(1f))
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            MiniFormField("-ING", inflIng, { inflIng = it }, Modifier.weight(1f))
+                                            MiniFormField("PAST (-ED)", inflPast, { inflPast = it }, Modifier.weight(1f))
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            MiniFormField("COMP (-ER)", inflComp, { inflComp = it }, Modifier.weight(1f))
+                                            MiniFormField("SUP (-EST)", inflSup, { inflSup = it }, Modifier.weight(1f))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2674,6 +2805,7 @@ fun EntryBottomSheet(
 
                             val finalWord: String
                             var forms: WordForms? = null
+                            var inflections: InflectedForms? = null
                             var irreg: IrregularForms? = null
                             var pTag = ""
 
@@ -2690,6 +2822,14 @@ fun EntryBottomSheet(
                                         adjective = formAdj.trim(),
                                         adverb = formAdv.trim()
                                     )
+                                    inflections = InflectedForms(
+                                        plural = inflPlural.trim(),
+                                        thirdPerson = inflThirdPerson.trim(),
+                                        presentParticiple = inflIng.trim(),
+                                        pastTense = inflPast.trim(),
+                                        comparative = inflComp.trim(),
+                                        superlative = inflSup.trim()
+                                    ).takeIf { it.hasAny }
                                 }
                                 EntryType.PHRASAL -> {
                                     finalWord = phrasalText.trim()
@@ -2720,6 +2860,7 @@ fun EntryBottomSheet(
                                 tagIds = finalTags,
                                 word = finalWord,
                                 forms = forms,
+                                inflections = inflections,
                                 phrasalTag = pTag,
                                 irregular = irreg,
                                 meaning = meaningInputs.map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty(),
