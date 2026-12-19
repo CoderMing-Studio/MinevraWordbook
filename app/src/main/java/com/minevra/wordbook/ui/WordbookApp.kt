@@ -1359,7 +1359,7 @@ fun WordbookApp(
                     storage.saveTrash(trashEntries)
                     storage.saveEntries(entries)
                     WidgetPrefs.refreshAllWidgets(context)
-                    showToast("Restored "${item.entry.displayHeadword}"")
+                    showToast("Restored \"${item.entry.displayHeadword}\"")
                 }
             },
             onDeleteTrashForever = { id ->
