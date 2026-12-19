@@ -135,6 +135,7 @@ fun WordbookApp(
     var learnSubScreenOpen by remember { mutableStateOf(false) }
     var knownWordIds by remember { mutableStateOf(LearnProgressStore.loadKnownIds(context)) }
     var unknownWordIds by remember { mutableStateOf(LearnProgressStore.loadUnknownIds(context)) }
+    var learnStats by remember { mutableStateOf(LearnProgressStore.loadStats(context)) }
     var activeTagId by remember { mutableStateOf("all") }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -566,11 +567,15 @@ fun WordbookApp(
                         val (k, u) = LearnProgressStore.markKnown(context, id)
                         knownWordIds = k
                         unknownWordIds = u
+                        learnStats = LearnProgressStore.loadStats(context)
+                        WidgetPrefs.refreshAllWidgets(context)
                     },
                     onMarkUnknown = { id ->
                         val (k, u) = LearnProgressStore.markUnknown(context, id)
                         knownWordIds = k
                         unknownWordIds = u
+                        learnStats = LearnProgressStore.loadStats(context)
+                        WidgetPrefs.refreshAllWidgets(context)
                     },
                     onClearStatus = { id ->
                         val (k, u) = LearnProgressStore.clearStatus(context, id)
@@ -1371,6 +1376,19 @@ fun WordbookApp(
                 trashEntries = emptyList()
                 storage.saveTrash(trashEntries)
                 showToast("Trash emptied")
+            },
+            sessionSize = learnStats.sessionSize,
+            onSelectSessionSize = { sz ->
+                LearnProgressStore.saveSessionSize(context, sz)
+                learnStats = LearnProgressStore.loadStats(context)
+                showToast(if (sz == 0) "Session size: All words" else "Session size: $sz words")
+            },
+            dailyXpGoal = learnStats.dailyXpGoal,
+            onSelectDailyXpGoal = { goal ->
+                LearnProgressStore.saveDailyXpGoal(context, goal)
+                learnStats = LearnProgressStore.loadStats(context)
+                WidgetPrefs.refreshAllWidgets(context)
+                showToast("Daily goal: $goal XP")
             },
             onRedownloadDict = {
                 showSettingsDialog = false

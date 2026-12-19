@@ -328,6 +328,10 @@ fun SettingsFullScreen(
     onRestoreTrashEntry: (String) -> Unit,
     onDeleteTrashForever: (String) -> Unit,
     onEmptyTrash: () -> Unit,
+    sessionSize: Int,
+    onSelectSessionSize: (Int) -> Unit,
+    dailyXpGoal: Int,
+    onSelectDailyXpGoal: (Int) -> Unit,
     onRedownloadDict: () -> Unit,
     onOpenImportCenter: () -> Unit,
     onExportBackup: () -> Unit,
@@ -737,6 +741,110 @@ fun SettingsFullScreen(
                             val formattedCount = remember(wordCount) {
                                 NumberFormat.getIntegerInstance().format(wordCount)
                             }
+                            Text(
+                                text = "PRACTICE SESSION SIZE",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                            SettingsCardGroup {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Words per practice session",
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = c.ink
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        listOf(10 to "10", 15 to "15", 20 to "20", 30 to "30", 0 to "All").forEach { (sz, lbl) ->
+                                            val picked = sessionSize == sz
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(CircleShape)
+                                                    .background(if (picked) c.accent else c.bgSoft)
+                                                    .border(1.dp, if (picked) c.accent else c.border, CircleShape)
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSelectSessionSize(sz)
+                                                    }
+                                                    .padding(vertical = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = lbl,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (picked) c.accentInk else c.ink
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "DAILY XP GOAL",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                            SettingsCardGroup {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Target XP per day",
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = c.ink
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        listOf(20, 50, 100, 150).forEach { goal ->
+                                            val picked = dailyXpGoal == goal
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(CircleShape)
+                                                    .background(if (picked) c.accent else c.bgSoft)
+                                                    .border(1.dp, if (picked) c.accent else c.border, CircleShape)
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSelectDailyXpGoal(goal)
+                                                    }
+                                                    .padding(vertical = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "$goal XP",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (picked) c.accentInk else c.ink
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             SettingsCardGroup {
                                 SettingsInfoRow("Offline Dictionary", "$formattedCount (${if (isFullDict) "Full" else "Core"})")
                                 HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))

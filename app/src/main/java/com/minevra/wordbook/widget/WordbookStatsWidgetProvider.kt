@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.widget.RemoteViews
 import com.minevra.wordbook.MainActivity
 import com.minevra.wordbook.R
+import com.minevra.wordbook.data.LearnProgressStore
 import com.minevra.wordbook.data.WordbookStorage
 
 class WordbookStatsWidgetProvider : AppWidgetProvider() {
@@ -36,7 +37,11 @@ class WordbookStatsWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.stats_widget_sub, secondary)
 
             views.setTextViewText(R.id.stats_widget_count, "$entriesCount words")
-            views.setTextViewText(R.id.stats_widget_sub, "$tagsCount tags · Tap to open")
+            val stats = LearnProgressStore.loadStats(context)
+            views.setTextViewText(
+                R.id.stats_widget_sub,
+                "🔥 ${stats.currentStreak}d · ${stats.todayXp}/${stats.dailyXpGoal} XP · $tagsCount tags"
+            )
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

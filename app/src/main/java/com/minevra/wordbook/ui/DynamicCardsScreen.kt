@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -79,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minevra.wordbook.data.LearnProgressStore
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordEntry
 import kotlinx.coroutines.launch
@@ -102,7 +104,8 @@ private fun buildPrioritizedDeck(
     val unknown = pool.filter { it.id in unknownIds }.shuffled()
     val unseen = pool.filter { it.id !in unknownIds && it.id !in knownIds }.shuffled()
     val known = pool.filter { it.id in knownIds }.shuffled()
-    return (unknown + unseen + known).take(maxCount)
+    val ordered = unknown + unseen + known
+    return if (maxCount <= 0) ordered else ordered.take(maxCount)
 }
 
 @Composable
@@ -116,6 +119,8 @@ fun DynamicCardsScreen(
     onMarkUnknown: (String) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val sessionSize = remember { LearnProgressStore.loadSessionSize(context) }
     var selectedPool by remember { mutableStateOf<List<WordEntry>?>(null) }
     var activeDeck by remember { mutableStateOf<List<WordEntry>?>(null) }
     var activeDeckTitle by remember { mutableStateOf("") }
@@ -123,14 +128,14 @@ fun DynamicCardsScreen(
     if (activeDeck == null) {
         DeckPoolPickerScreen(
             title = "Dynamic Cards",
-            subtitle = "Up to 20 words · Unknown & unseen prioritized",
+            subtitle = if (sessionSize <= 0) "All words · Unknown & unseen prioritized" else "Up to $sessionSize words · Unknown & unseen prioritized",
             entries = entries,
             tags = tags,
             unknownIds = unknownIds,
             onSelectDeck = { title, list ->
                 selectedPool = list
                 activeDeckTitle = title
-                activeDeck = buildPrioritizedDeck(list, knownIds, unknownIds)
+                activeDeck = buildPrioritizedDeck(list, knownIds, unknownIds, sessionSize)
             },
             onBack = onBack
         )
@@ -143,7 +148,7 @@ fun DynamicCardsScreen(
             onMarkUnknown = onMarkUnknown,
             onRestart = {
                 val basePool = selectedPool ?: activeDeck.orEmpty()
-                activeDeck = buildPrioritizedDeck(basePool, knownIds, unknownIds)
+                activeDeck = buildPrioritizedDeck(basePool, knownIds, unknownIds, sessionSize)
             },
             onBackToPicker = {
                 activeDeck = null
