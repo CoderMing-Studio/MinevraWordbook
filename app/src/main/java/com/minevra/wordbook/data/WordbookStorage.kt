@@ -58,6 +58,7 @@ class WordbookStorage(context: Context) {
         private const val KEY_HEADWORD_FONT_ID = "headword_font_id_v1"
         private const val KEY_FONT_SIZE_STEP = "font_size_step_v1"
         private const val KEY_GLOW_ENABLED = "glow_enabled_v1"
+        private const val KEY_SNOW_ENABLED = "snow_enabled_v1"
         private const val KEY_TRASH = "trash_json_v1"
         private const val KEY_WORDBOOK_SCHEMA_VERSION = "wordbook_schema_version_v1"
         private const val KEY_AUTO_SNAPSHOTS = "wordbook_auto_snapshots_v1"
@@ -152,6 +153,13 @@ class WordbookStorage(context: Context) {
 
     fun saveGlowEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_GLOW_ENABLED, enabled).apply()
+    }
+
+    fun loadSnowEnabled(defaultValue: Boolean): Boolean =
+        if (prefs.contains(KEY_SNOW_ENABLED)) prefs.getBoolean(KEY_SNOW_ENABLED, defaultValue) else defaultValue
+
+    fun saveSnowEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SNOW_ENABLED, enabled).apply()
     }
 
     fun loadWordbookSchemaVersion(hasExistingEntries: Boolean): Int {

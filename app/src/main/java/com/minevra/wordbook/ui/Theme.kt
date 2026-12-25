@@ -343,6 +343,7 @@ fun MinevraWordbookTheme(
     themeOption: AppThemeOption = AppThemeOption.WARM_PAPER,
     darkTheme: Boolean = themeOption.isDark,
     glowEnabled: Boolean = true,
+    snowEnabled: Boolean = themeOption.isSnowTheme,
     fontOption: AppFontOption = AppFontOption.DEFAULT,
     headwordFontOption: HeadwordFontOption = HeadwordFontOption.DEFAULT_SERIF,
     fontSizeStep: Int = 0,
@@ -394,7 +395,7 @@ fun MinevraWordbookTheme(
     CompositionLocalProvider(
         LocalWordbookColors provides colors,
         LocalGlowEnabled provides glowEnabled,
-        LocalIsSnowTheme provides themeOption.isSnowTheme,
+        LocalIsSnowTheme provides snowEnabled,
         LocalAppFontFamily provides fontFamily,
         LocalHeadwordFontFamily provides headwordFontFamily,
         LocalDensity provides scaledDensity

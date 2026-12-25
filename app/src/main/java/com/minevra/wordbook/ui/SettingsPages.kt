@@ -345,6 +345,8 @@ fun SettingsFullScreen(
     onSelectFontSizeStep: (Int) -> Unit,
     glowEnabled: Boolean,
     onToggleGlow: (Boolean) -> Unit,
+    snowEnabled: Boolean = false,
+    onToggleSnow: (Boolean) -> Unit = {},
     wordCount: Int,
     isFullDict: Boolean,
     savedEntriesCount: Int,
@@ -938,6 +940,14 @@ fun SettingsFullScreen(
                                     subtitle = "Soft ambient lighting on buttons & cards",
                                     checked = glowEnabled,
                                     onCheckedChange = onToggleGlow
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.AcUnit,
+                                    title = "Snowfall Effects",
+                                    subtitle = "Falling snow & swipeable snow drifts on any theme",
+                                    checked = snowEnabled,
+                                    onCheckedChange = onToggleSnow
                                 )
                             }
                         }

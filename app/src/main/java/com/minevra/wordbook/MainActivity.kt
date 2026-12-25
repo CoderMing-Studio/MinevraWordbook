@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
                 mutableIntStateOf(storage.loadFontSizeStep())
             }
             var glowEnabled by remember { mutableStateOf(storage.loadGlowEnabled()) }
+            var snowEnabled by remember { mutableStateOf(storage.loadSnowEnabled(themeOption.isSnowTheme)) }
             val incomingRequest by incomingTextState
 
             LaunchedEffect(themeOption) {
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
             MinevraWordbookTheme(
                 themeOption = themeOption,
                 glowEnabled = glowEnabled,
+                snowEnabled = snowEnabled,
                 fontOption = fontOption,
                 headwordFontOption = headwordFontOption,
                 fontSizeStep = fontSizeStep
@@ -91,6 +93,10 @@ class MainActivity : ComponentActivity() {
                         onSelectTheme = { next ->
                             themeOption = next
                             storage.saveThemeId(next.key, next.isDark)
+                            if (next.isSnowTheme && !snowEnabled) {
+                                snowEnabled = true
+                                storage.saveSnowEnabled(true)
+                            }
                         },
                         fontOption = fontOption,
                         onSelectFont = { next ->
@@ -113,6 +119,11 @@ class MainActivity : ComponentActivity() {
                             glowEnabled = enabled
                             storage.saveGlowEnabled(enabled)
                         },
+                        snowEnabled = snowEnabled,
+                        onToggleSnow = { enabled ->
+                            snowEnabled = enabled
+                            storage.saveSnowEnabled(enabled)
+                        },
                         storage = storage,
                         dictionaryEngine = dictionaryEngine,
                         ttsManager = ttsManager,
@@ -121,7 +132,7 @@ class MainActivity : ComponentActivity() {
                     )
 
                     FullScreenSnowfallOverlay(
-                        enabled = themeOption.isSnowTheme,
+                        enabled = snowEnabled,
                         isDarkSnowTheme = themeOption.isDark
                     )
                 }
