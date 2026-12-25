@@ -197,7 +197,7 @@ class DictionaryEngine(private val context: Context) {
                 }
 
                 withContext(Dispatchers.Main) {
-                    onProgress(0.92f, "Indexing 370,000+ words offline...", "92%")
+                    onProgress(0.92f, "Indexing offline dictionary...", "92%")
                 }
 
                 val rawText = rawBytes.toString(Charsets.UTF_8.name())

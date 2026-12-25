@@ -147,6 +147,6 @@ data class SetupUiState(
     val progress: Float = 0f,
     val statusText: String = "Connecting...",
     val percentText: String = "0%",
-    val subtitleText: String = "Downloading the full 370,000+ word English dictionary for instant offline suggestions and word-form detection. This happens only once.",
+    val subtitleText: String = "Downloading the offline English dictionary for instant suggestions and word-form detection. This happens only once.",
     val showErrorActions: Boolean = false
 )

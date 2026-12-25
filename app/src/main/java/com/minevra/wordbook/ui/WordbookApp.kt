@@ -297,7 +297,7 @@ fun WordbookApp(
                 setupState = setupState.copy(
                     statusText = "No internet connection detected",
                     percentText = "Offline",
-                    subtitleText = "Connect to the internet once to download the full 370,000+ word dictionary, or start now with the core offline dictionary.",
+                    subtitleText = "Connect to the internet once to download the offline English dictionary, or start now with the core dictionary.",
                     showErrorActions = true
                 )
             }
@@ -1574,7 +1574,34 @@ fun WordbookApp(
             },
             snapshots = snapshots,
             currentEntries = entries,
+            tags = tags,
             wordbookSchemaVersion = wordbookSchemaVersion,
+            onSelectTagFilter = { tagId ->
+                activeTagId = tagId
+                showSettingsDialog = false
+            },
+            onCreateTag = { newName ->
+                val newId = "t_${System.currentTimeMillis()}"
+                tags = tags + TagItem(id = newId, name = newName, builtin = false)
+                storage.saveTags(tags)
+                showToast("Tag \"$newName\" created")
+            },
+            onRenameTag = { tagId, newName ->
+                tags = tags.map { if (it.id == tagId) it.copy(name = newName) else it }
+                storage.saveTags(tags)
+                showToast("Tag renamed")
+            },
+            onDeleteTag = { tagId ->
+                entries = entries.map { e ->
+                    val remaining = e.tagIds.filterNot { it == tagId }
+                    e.copy(tagIds = remaining.ifEmpty { listOf("general") })
+                }
+                tags = tags.filterNot { it.id == tagId }
+                if (activeTagId == tagId) activeTagId = "all"
+                storage.saveTags(tags)
+                storage.saveEntries(entries)
+                showToast("Tag removed")
+            },
             onRestoreSnapshot = { chosen ->
                 val safety = storage.saveNamedSnapshot("Before Restore", tags, entries)
                 tags = chosen.tags.ifEmpty { com.minevra.wordbook.data.WordData.DEFAULT_TAGS }

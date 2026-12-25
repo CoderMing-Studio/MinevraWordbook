@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.RestoreFromTrash
@@ -60,6 +62,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -102,6 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.AppMetadata
 import com.minevra.wordbook.data.ReminderSettings
+import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.TrashedEntry
 import com.minevra.wordbook.data.UserProfile
 import com.minevra.wordbook.data.WordEntry
@@ -116,6 +120,7 @@ private enum class SettingsSubPage {
     APPEARANCE,
     PREFERENCES,
     DATA,
+    TAGS,
     VERSIONS,
     TRASH,
     SUPPORT,
@@ -357,7 +362,12 @@ fun SettingsFullScreen(
     onUpdateReminder: (ReminderSettings) -> Unit,
     snapshots: List<WordbookSnapshot> = emptyList(),
     currentEntries: List<WordEntry> = emptyList(),
+    tags: List<TagItem> = emptyList(),
     wordbookSchemaVersion: Int = 2,
+    onSelectTagFilter: (String) -> Unit = {},
+    onCreateTag: (String) -> Unit = {},
+    onRenameTag: (String, String) -> Unit = { _, _ -> },
+    onDeleteTag: (String) -> Unit = {},
     onRestoreSnapshot: (WordbookSnapshot) -> Unit = {},
     onCreateManualSnapshot: () -> Unit = {},
     onDeleteSnapshot: (String) -> Unit = {},
@@ -376,6 +386,8 @@ fun SettingsFullScreen(
     var subPage by remember(visible) { mutableStateOf(SettingsSubPage.MAIN) }
     var showEditProfile by remember(visible) { mutableStateOf(false) }
     var previewingSnapshot by remember(visible) { mutableStateOf<WordbookSnapshot?>(null) }
+    var showSettingsTagDialog by remember(visible) { mutableStateOf(false) }
+    var editingSettingsTag by remember(visible) { mutableStateOf<TagItem?>(null) }
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -388,10 +400,13 @@ fun SettingsFullScreen(
 
     BackHandler(enabled = visible) {
         when {
+            showSettingsTagDialog -> showSettingsTagDialog = false
             previewingSnapshot != null -> previewingSnapshot = null
             showEditProfile -> showEditProfile = false
             subPage == SettingsSubPage.CHANGELOG -> subPage = SettingsSubPage.ABOUT
-            subPage == SettingsSubPage.TRASH || subPage == SettingsSubPage.VERSIONS -> subPage = SettingsSubPage.DATA
+            subPage == SettingsSubPage.TRASH ||
+                subPage == SettingsSubPage.VERSIONS ||
+                subPage == SettingsSubPage.TAGS -> subPage = SettingsSubPage.DATA
             subPage != SettingsSubPage.MAIN -> subPage = SettingsSubPage.MAIN
             else -> onDismiss()
         }
@@ -435,7 +450,7 @@ fun SettingsFullScreen(
                             when (subPage) {
                                 SettingsSubPage.MAIN -> onDismiss()
                                 SettingsSubPage.CHANGELOG -> subPage = SettingsSubPage.ABOUT
-                                SettingsSubPage.TRASH, SettingsSubPage.VERSIONS -> subPage = SettingsSubPage.DATA
+                                SettingsSubPage.TRASH, SettingsSubPage.VERSIONS, SettingsSubPage.TAGS -> subPage = SettingsSubPage.DATA
                                 else -> subPage = SettingsSubPage.MAIN
                             }
                         }
@@ -446,6 +461,7 @@ fun SettingsFullScreen(
                             SettingsSubPage.APPEARANCE -> "Appearance"
                             SettingsSubPage.PREFERENCES -> "Preferences"
                             SettingsSubPage.DATA -> "Data & Backup"
+                            SettingsSubPage.TAGS -> "Tags"
                             SettingsSubPage.VERSIONS -> "Wordbook Versions"
                             SettingsSubPage.TRASH -> "Trash Bin"
                             SettingsSubPage.SUPPORT -> "Support"
@@ -530,7 +546,6 @@ fun SettingsFullScreen(
                                 SettingsRowItem(
                                     icon = Icons.Rounded.Tune,
                                     title = "Preferences",
-                                    trailingText = if (isFullDict) "370k" else "Core",
                                     onClick = { subPage = SettingsSubPage.PREFERENCES }
                                 )
                                 HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
@@ -918,9 +933,6 @@ fun SettingsFullScreen(
                         }
 
                         SettingsSubPage.PREFERENCES -> {
-                            val formattedCount = remember(wordCount) {
-                                NumberFormat.getIntegerInstance().format(wordCount)
-                            }
                             Text(
                                 text = "PRACTICE SESSION SIZE",
                                 fontFamily = FontFamily.Monospace,
@@ -1111,24 +1123,50 @@ fun SettingsFullScreen(
                                     }
                                 }
                             }
-
-                            SettingsCardGroup {
-                                SettingsInfoRow("Offline Dictionary", "$formattedCount (${if (isFullDict) "Full" else "Core"})")
-                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
-                                SettingsInfoRow("Saved Entries", savedEntriesCount.toString())
-                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
-                                SettingsInfoRow("Tags", tagsCount.toString())
-                            }
-                            SettingsCardGroup {
-                                SettingsRowItem(
-                                    icon = Icons.Rounded.Refresh,
-                                    title = "Refresh Full 370k Dictionary",
-                                    onClick = onRedownloadDict
-                                )
-                            }
                         }
 
                         SettingsSubPage.DATA -> {
+                            val formattedCount = remember(wordCount) {
+                                NumberFormat.getIntegerInstance().format(wordCount)
+                            }
+                            Text(
+                                text = "WORDBOOK & DICTIONARY",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                            SettingsCardGroup {
+                                SettingsInfoRow("Saved Entries", savedEntriesCount.toString())
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Label,
+                                    title = "Tags",
+                                    trailingText = "${tags.size} ${if (tags.size == 1) "tag" else "tags"}",
+                                    onClick = { subPage = SettingsSubPage.TAGS }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsInfoRow(
+                                    "Offline Dictionary",
+                                    "$formattedCount (${if (isFullDict) "Full" else "Core"})"
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.Refresh,
+                                    title = "Refresh Offline Dictionary",
+                                    onClick = onRedownloadDict
+                                )
+                            }
+
+                            Text(
+                                text = "BACKUPS & TRANSFER",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
                             SettingsCardGroup {
                                 SettingsRowItem(
                                     icon = Icons.Rounded.History,
@@ -1161,6 +1199,153 @@ fun SettingsFullScreen(
                                     trailingText = if (trashEntries.isEmpty()) "Empty" else "${trashEntries.size} items",
                                     onClick = { subPage = SettingsSubPage.TRASH }
                                 )
+                            }
+                        }
+
+                        SettingsSubPage.TAGS -> {
+                            Text(
+                                text = "Organize your words with tags. Tap a tag to open it in Wordbook, or edit and delete custom tags below.",
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+
+                            PrimaryPillButton(
+                                text = "+ Create New Tag",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    editingSettingsTag = null
+                                    showSettingsTagDialog = true
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Text(
+                                text = "ALL TAGS (${tags.size})",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+
+                            if (tags.isEmpty()) {
+                                SettingsCardGroup {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 18.dp, vertical = 26.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "No tags yet.",
+                                            fontSize = 14.sp,
+                                            color = c.inkMuted
+                                        )
+                                    }
+                                }
+                            } else {
+                                SettingsCardGroup {
+                                    tags.forEachIndexed { idx, tag ->
+                                        val tagWordCount = remember(currentEntries, tag.id) {
+                                            currentEntries.count { tag.id in it.tagIds }
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onSelectTagFilter(tag.id)
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(c.bgSoft),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Label,
+                                                        contentDescription = null,
+                                                        tint = c.ink,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                Column {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "#${tag.name}",
+                                                            fontSize = 15.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = c.ink
+                                                        )
+                                                        if (tag.builtin) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .clip(CircleShape)
+                                                                    .background(c.bgSoft)
+                                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "default",
+                                                                    fontFamily = FontFamily.Monospace,
+                                                                    fontSize = 9.5.sp,
+                                                                    color = c.inkMuted
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = "$tagWordCount ${if (tagWordCount == 1) "word" else "words"}",
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 11.sp,
+                                                        color = c.inkMuted
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                SmallIconButton(
+                                                    icon = Icons.Rounded.Edit,
+                                                    contentDescription = "Rename tag",
+                                                    onClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        editingSettingsTag = tag
+                                                        showSettingsTagDialog = true
+                                                    }
+                                                )
+                                                if (!tag.builtin) {
+                                                    SmallIconButton(
+                                                        icon = Icons.Rounded.Delete,
+                                                        contentDescription = "Delete tag",
+                                                        onClick = {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            onDeleteTag(tag.id)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (idx < tags.lastIndex) {
+                                            HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -1595,6 +1780,25 @@ fun SettingsFullScreen(
                     onBack = { previewingSnapshot = null }
                 )
             }
+
+            TagModalDialog(
+                visible = showSettingsTagDialog,
+                editingTag = editingSettingsTag,
+                onDismiss = { showSettingsTagDialog = false },
+                onConfirm = { newName ->
+                    val current = editingSettingsTag
+                    if (current != null) {
+                        onRenameTag(current.id, newName)
+                    } else {
+                        onCreateTag(newName)
+                    }
+                    showSettingsTagDialog = false
+                },
+                onDelete = { tagId ->
+                    onDeleteTag(tagId)
+                    showSettingsTagDialog = false
+                }
+            )
         }
     }
 }

@@ -3171,7 +3171,7 @@ fun SettingsModalDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SecondaryPillButton(
-                text = "Refresh Full 370k Dictionary",
+                text = "Refresh Offline Dictionary",
                 icon = Icons.Rounded.Refresh,
                 onClick = onRedownloadDict,
                 modifier = Modifier.fillMaxWidth()
