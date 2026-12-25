@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -609,12 +610,21 @@ fun SettingsFullScreen(
                                                     .border(2.dp, opt.swatchPrimary, CircleShape),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(12.dp)
-                                                        .clip(CircleShape)
-                                                        .background(opt.swatchPrimary)
-                                                )
+                                                if (opt.isSnowTheme) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AcUnit,
+                                                        contentDescription = "Dynamic Snow Theme",
+                                                        tint = opt.swatchPrimary,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(12.dp)
+                                                            .clip(CircleShape)
+                                                            .background(opt.swatchPrimary)
+                                                    )
+                                                }
                                             }
                                             Column {
                                                 Text(
@@ -1806,15 +1816,22 @@ fun SettingsFullScreen(
 @Composable
 private fun SettingsCardGroup(content: @Composable () -> Unit) {
     val c = LocalWordbookColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .ambientGlow(c.glowSubtle, cornerRadius = 18.dp, blurRadius = 10.dp, offsetY = 2.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.bgElevated)
-            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+    SnowCapSurface(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalInset = 14.dp,
+        maxSnowHeight = 10.dp,
+        topOverlapOffset = (-5).dp
     ) {
-        content()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .ambientGlow(c.glowSubtle, cornerRadius = 18.dp, blurRadius = 10.dp, offsetY = 2.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.bgElevated)
+                .border(1.dp, c.border, RoundedCornerShape(18.dp))
+        ) {
+            content()
+        }
     }
 }
 

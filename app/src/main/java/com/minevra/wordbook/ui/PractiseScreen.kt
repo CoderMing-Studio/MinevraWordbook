@@ -464,29 +464,36 @@ private fun PractiseModeCard(
         label = "pracCardPressY"
     )
 
-    Box(
+    SnowCapSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .scale(scale)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .scale(scale),
+        horizontalInset = 18.dp,
+        maxSnowHeight = 11.dp,
+        topOverlapOffset = (-5).dp
     ) {
         Box(
             modifier = Modifier
-                .matchParentSize()
-                .offset(y = 5.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(depthColor)
-        )
-        Row(
-            modifier = Modifier
                 .fillMaxWidth()
-                .offset(y = pressOffsetY.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Brush.linearGradient(listOf(topColor, bottomColor)))
-                .padding(horizontal = 18.dp, vertical = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
         ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(y = 5.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(depthColor)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset(y = pressOffsetY.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(listOf(topColor, bottomColor)))
+                    .padding(horizontal = 18.dp, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             Box(
                 modifier = Modifier
                     .size(50.dp)
@@ -536,6 +543,7 @@ private fun PractiseModeCard(
                 modifier = Modifier.size(24.dp)
             )
         }
+    }
     }
 }
 

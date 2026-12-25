@@ -313,129 +313,136 @@ private fun LearnHubScreen(
             }
 
             // Hero Dashboard Card: Daily XP Goal + Today's SRS Review CTA
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .ambientGlow(c.glowPrimary, cornerRadius = 24.dp, blurRadius = 20.dp, offsetY = 4.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(c.bgElevated.copy(alpha = 0.94f))
-                    .border(1.dp, c.border, RoundedCornerShape(24.dp))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            SnowCapSurface(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalInset = 18.dp,
+                maxSnowHeight = 12.dp,
+                topOverlapOffset = (-6).dp
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "DAILY GOAL",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            letterSpacing = 0.6.sp,
-                            color = c.inkMuted
-                        )
-                        Text(
-                            text = "${stats.todayXp} / ${stats.dailyXpGoal} XP today",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = c.ink
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0xFF58CC02).copy(alpha = 0.14f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "${(goalProgress * 100).toInt()}%",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF2E9E44)
-                        )
-                    }
-                }
-
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(CircleShape)
-                        .background(c.bgSoft)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(animatedGoal)
-                            .height(8.dp)
-                            .clip(CircleShape)
-                            .background(Brush.horizontalGradient(listOf(Color(0xFF3B82F6), Color(0xFF58CC02))))
-                    )
-                }
-
-                // Today's SRS Review Primary CTA
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED))))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onStartSrsReview()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .ambientGlow(c.glowPrimary, cornerRadius = 24.dp, blurRadius = 20.dp, offsetY = 4.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(c.bgElevated.copy(alpha = 0.94f))
+                        .border(1.dp, c.border, RoundedCornerShape(24.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "DAILY GOAL",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted
+                            )
+                            Text(
+                                text = "${stats.todayXp} / ${stats.dailyXpGoal} XP today",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = c.ink
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF58CC02).copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${(goalProgress * 100).toInt()}%",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF2E9E44)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(c.bgSoft)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.20f)),
+                                .fillMaxWidth(animatedGoal)
+                                .height(8.dp)
+                                .clip(CircleShape)
+                                .background(Brush.horizontalGradient(listOf(Color(0xFF3B82F6), Color(0xFF58CC02))))
+                        )
+                    }
+
+                    // Today's SRS Review Primary CTA
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED))))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onStartSrsReview()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.20f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Today's Review",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (dueCount > 0) "$dueCount words ready for review"
+                                    else "All caught up! Great job",
+                                    fontSize = 12.sp,
+                                    color = Color.White.copy(alpha = 0.88f)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Start review",
                                 tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        Column {
-                            Text(
-                                text = "Today's Review",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = if (dueCount > 0) "$dueCount words ready for review"
-                                else "All caught up! Great job",
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.88f)
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Start review",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
                     }
                 }
             }
@@ -558,69 +565,76 @@ private fun BentoLearnTile(
         label = "bentoScale"
     )
 
-    Column(
-        modifier = modifier
-            .scale(scale)
-            .ambientGlow(c.glowSubtle, cornerRadius = 22.dp, blurRadius = 14.dp, offsetY = 3.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(c.bgElevated.copy(alpha = 0.95f))
-            .border(1.dp, c.border, RoundedCornerShape(22.dp))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    SnowCapSurface(
+        modifier = modifier.scale(scale),
+        horizontalInset = 14.dp,
+        maxSnowHeight = 10.dp,
+        topOverlapOffset = (-5).dp
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .ambientGlow(c.glowSubtle, cornerRadius = 22.dp, blurRadius = 14.dp, offsetY = 3.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(c.bgElevated.copy(alpha = 0.95f))
+                .border(1.dp, c.border, RoundedCornerShape(22.dp))
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
                 Icon(
-                    imageVector = icon,
+                    imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(22.dp)
+                    tint = c.inkMuted,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = c.inkMuted,
-                modifier = Modifier.size(18.dp)
-            )
-        }
 
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = badge,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp,
-                color = accent
-            )
-            Text(
-                text = title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = c.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = c.inkSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = badge,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
+                    color = accent
+                )
+                Text(
+                    text = title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = c.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = c.inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

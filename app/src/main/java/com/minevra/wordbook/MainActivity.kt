@@ -8,12 +8,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import com.minevra.wordbook.data.DictionaryEngine
 import com.minevra.wordbook.data.IncomingTextRequest
 import com.minevra.wordbook.data.TextWordExtractor
@@ -21,6 +24,7 @@ import com.minevra.wordbook.data.TtsManager
 import com.minevra.wordbook.data.WordbookStorage
 import com.minevra.wordbook.ui.AppFontOption
 import com.minevra.wordbook.ui.AppThemeOption
+import com.minevra.wordbook.ui.FullScreenSnowfallOverlay
 import com.minevra.wordbook.ui.HeadwordFontOption
 import com.minevra.wordbook.ui.MinevraWordbookTheme
 import com.minevra.wordbook.ui.WordbookApp
@@ -81,39 +85,46 @@ class MainActivity : ComponentActivity() {
                 headwordFontOption = headwordFontOption,
                 fontSizeStep = fontSizeStep
             ) {
-                WordbookApp(
-                    themeOption = themeOption,
-                    onSelectTheme = { next ->
-                        themeOption = next
-                        storage.saveThemeId(next.key, next.isDark)
-                    },
-                    fontOption = fontOption,
-                    onSelectFont = { next ->
-                        fontOption = next
-                        storage.saveFontId(next.key)
-                    },
-                    headwordFontOption = headwordFontOption,
-                    onSelectHeadwordFont = { next ->
-                        headwordFontOption = next
-                        storage.saveHeadwordFontId(next.key)
-                    },
-                    fontSizeStep = fontSizeStep,
-                    onSelectFontSizeStep = { step ->
-                        val clamped = step.coerceIn(-1, 2)
-                        fontSizeStep = clamped
-                        storage.saveFontSizeStep(clamped)
-                    },
-                    glowEnabled = glowEnabled,
-                    onToggleGlow = { enabled ->
-                        glowEnabled = enabled
-                        storage.saveGlowEnabled(enabled)
-                    },
-                    storage = storage,
-                    dictionaryEngine = dictionaryEngine,
-                    ttsManager = ttsManager,
-                    incomingTextRequest = incomingRequest,
-                    onConsumeIncomingText = { incomingTextState.value = null }
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    WordbookApp(
+                        themeOption = themeOption,
+                        onSelectTheme = { next ->
+                            themeOption = next
+                            storage.saveThemeId(next.key, next.isDark)
+                        },
+                        fontOption = fontOption,
+                        onSelectFont = { next ->
+                            fontOption = next
+                            storage.saveFontId(next.key)
+                        },
+                        headwordFontOption = headwordFontOption,
+                        onSelectHeadwordFont = { next ->
+                            headwordFontOption = next
+                            storage.saveHeadwordFontId(next.key)
+                        },
+                        fontSizeStep = fontSizeStep,
+                        onSelectFontSizeStep = { step ->
+                            val clamped = step.coerceIn(-1, 2)
+                            fontSizeStep = clamped
+                            storage.saveFontSizeStep(clamped)
+                        },
+                        glowEnabled = glowEnabled,
+                        onToggleGlow = { enabled ->
+                            glowEnabled = enabled
+                            storage.saveGlowEnabled(enabled)
+                        },
+                        storage = storage,
+                        dictionaryEngine = dictionaryEngine,
+                        ttsManager = ttsManager,
+                        incomingTextRequest = incomingRequest,
+                        onConsumeIncomingText = { incomingTextState.value = null }
+                    )
+
+                    FullScreenSnowfallOverlay(
+                        enabled = themeOption.isSnowTheme,
+                        isDarkSnowTheme = themeOption.isDark
+                    )
+                }
             }
         }
     }

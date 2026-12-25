@@ -1132,85 +1132,92 @@ fun FloatingDock(
         label = "fabTagScale"
     )
 
-    Row(
+    SnowCapSurface(
         modifier = modifier
             .navigationBarsPadding()
-            .padding(bottom = 18.dp)
-            .ambientGlow(c.glowPrimary, cornerRadius = 99.dp, blurRadius = 22.dp, offsetY = 5.dp)
-            .clip(CircleShape)
-            .background(c.bgElevated.copy(alpha = 0.95f))
-            .border(1.dp, c.border, CircleShape)
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(bottom = 18.dp),
+        horizontalInset = 22.dp,
+        maxSnowHeight = 13.dp,
+        topOverlapOffset = (-7).dp
     ) {
         Row(
             modifier = Modifier
-                .scale(wordScale)
-                .height(46.dp)
-                .ambientGlow(c.glowPrimary, cornerRadius = 99.dp, blurRadius = 10.dp, offsetY = 1.dp)
+                .ambientGlow(c.glowPrimary, cornerRadius = 99.dp, blurRadius = 22.dp, offsetY = 5.dp)
                 .clip(CircleShape)
-                .background(c.accent)
-                .clickable(interactionSource = wordInteraction, indication = null) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onNewWord()
-                }
-                .padding(start = 17.dp, end = 21.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                .background(c.bgElevated.copy(alpha = 0.95f))
+                .border(1.dp, c.border, CircleShape)
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = null,
-                tint = c.accentInk,
-                modifier = Modifier.size(19.dp)
-            )
-            Text(
-                text = "New Word",
-                color = c.accentInk,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
+            Row(
+                modifier = Modifier
+                    .scale(wordScale)
+                    .height(46.dp)
+                    .ambientGlow(c.glowPrimary, cornerRadius = 99.dp, blurRadius = 10.dp, offsetY = 1.dp)
+                    .clip(CircleShape)
+                    .background(c.accent)
+                    .clickable(interactionSource = wordInteraction, indication = null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onNewWord()
+                    }
+                    .padding(start = 17.dp, end = 21.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = c.accentInk,
+                    modifier = Modifier.size(19.dp)
+                )
+                Text(
+                    text = "New Word",
+                    color = c.accentInk,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
 
-        Box(
-            modifier = Modifier
-                .scale(bulkScale)
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(if (bulkPressed) c.bgHover else c.bgSoft)
-                .clickable(interactionSource = bulkInteraction, indication = null) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onBulkExtract()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.PostAdd,
-                contentDescription = "Extract Words from Text",
-                tint = c.ink,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+            Box(
+                modifier = Modifier
+                    .scale(bulkScale)
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(if (bulkPressed) c.bgHover else c.bgSoft)
+                    .clickable(interactionSource = bulkInteraction, indication = null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onBulkExtract()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PostAdd,
+                    contentDescription = "Extract Words from Text",
+                    tint = c.ink,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
 
-        Box(
-            modifier = Modifier
-                .scale(tagScale)
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(if (tagPressed) c.bgHover else c.bgSoft)
-                .clickable(interactionSource = tagInteraction, indication = null) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onNewTag()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.NewLabel,
-                contentDescription = "New Tag",
-                tint = c.ink,
-                modifier = Modifier.size(20.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .scale(tagScale)
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(if (tagPressed) c.bgHover else c.bgSoft)
+                    .clickable(interactionSource = tagInteraction, indication = null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onNewTag()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NewLabel,
+                    contentDescription = "New Tag",
+                    tint = c.ink,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }

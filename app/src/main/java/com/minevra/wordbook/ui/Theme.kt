@@ -38,12 +38,15 @@ enum class AppThemeOption(
     val subtitle: String,
     val isDark: Boolean,
     val swatchPrimary: Color,
-    val swatchBg: Color
+    val swatchBg: Color,
+    val isSnowTheme: Boolean = false
 ) {
     PURE_WHITE("pure_white", "Pure White", "Crisp bright white surfaces", false, Color(0xFF111827), Color(0xFFFFFFFF)),
     WARM_PAPER("warm_paper", "Warm Paper", "Classic soft paper tone", false, Color(0xFF1D1C1A), Color(0xFFFAF9F5)),
     DARK("dark", "Dark", "Warm monochrome dark surfaces", true, Color(0xFFF2F0E9), Color(0xFF191918)),
-    CORAL_PINK("coral_pink", "Coral Pink", "Soft blush with coral accents", false, Color(0xFFFF887A), Color(0xFFFFF3F1));
+    CORAL_PINK("coral_pink", "Coral Pink", "Soft blush with coral accents", false, Color(0xFFFF887A), Color(0xFFFFF3F1)),
+    FROST_SNOW("frost_snow", "Frost Snow", "Dynamic · Crisp winter frost & snowfall", false, Color(0xFF2B6CB0), Color(0xFFEAF4FC), isSnowTheme = true),
+    WINTER_NIGHT("winter_night", "Winter Night", "Dynamic · Deep arctic night & snowfall", true, Color(0xFF93C5FD), Color(0xFF0E1B2E), isSnowTheme = true);
 
     companion object {
         fun fromKey(key: String?): AppThemeOption = when (key) {
@@ -262,15 +265,58 @@ val BurgundyWordbookColors = WordbookColors(
     isDark = true
 )
 
+val FrostSnowWordbookColors = WordbookColors(
+    bg = Color(0xFFECF4FB),
+    bgElevated = Color(0xFFFFFFFF),
+    bgSoft = Color(0xFFDFECF7),
+    bgHover = Color(0xFFD0E3F3),
+    ink = Color(0xFF122336),
+    inkSecondary = Color(0xFF3E5974),
+    inkMuted = Color(0xFF6A85A0),
+    border = Color(0xFFCCE0F1),
+    borderStrong = Color(0xFFA9C8E4),
+    accent = Color(0xFF2B6CB0),
+    accentInk = Color(0xFFFFFFFF),
+    danger = Color(0xFFB91C1C),
+    dangerBg = Color(0xFFFEF2F2),
+    glowPrimary = Color(0x362B6CB0),
+    glowSubtle = Color(0x223B82C4),
+    scrim = Color(0x660D1C2E),
+    isDark = false
+)
+
+val WinterNightWordbookColors = WordbookColors(
+    bg = Color(0xFF0C1626),
+    bgElevated = Color(0xFF142238),
+    bgSoft = Color(0xFF1C2E4A),
+    bgHover = Color(0xFF253C5E),
+    ink = Color(0xFFF0F7FF),
+    inkSecondary = Color(0xFFB5CCE4),
+    inkMuted = Color(0xFF7B97B6),
+    border = Color(0xFF243A57),
+    borderStrong = Color(0xFF365277),
+    accent = Color(0xFF7CC4FA),
+    accentInk = Color(0xFF091526),
+    danger = Color(0xFFFF8A8A),
+    dangerBg = Color(0xFF381E27),
+    glowPrimary = Color(0x407CC4FA),
+    glowSubtle = Color(0x247CC4FA),
+    scrim = Color(0xA6050B14),
+    isDark = true
+)
+
 fun colorsForTheme(option: AppThemeOption): WordbookColors = when (option) {
     AppThemeOption.PURE_WHITE -> PureWhiteWordbookColors
     AppThemeOption.WARM_PAPER -> LightWordbookColors
     AppThemeOption.DARK -> DarkWordbookColors
     AppThemeOption.CORAL_PINK -> CoralPinkWordbookColors
+    AppThemeOption.FROST_SNOW -> FrostSnowWordbookColors
+    AppThemeOption.WINTER_NIGHT -> WinterNightWordbookColors
 }
 
 val LocalWordbookColors = staticCompositionLocalOf { LightWordbookColors }
 val LocalGlowEnabled = staticCompositionLocalOf { true }
+val LocalIsSnowTheme = staticCompositionLocalOf { false }
 val LocalAppFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 val LocalHeadwordFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Serif }
 
@@ -348,6 +394,7 @@ fun MinevraWordbookTheme(
     CompositionLocalProvider(
         LocalWordbookColors provides colors,
         LocalGlowEnabled provides glowEnabled,
+        LocalIsSnowTheme provides themeOption.isSnowTheme,
         LocalAppFontFamily provides fontFamily,
         LocalHeadwordFontFamily provides headwordFontFamily,
         LocalDensity provides scaledDensity
