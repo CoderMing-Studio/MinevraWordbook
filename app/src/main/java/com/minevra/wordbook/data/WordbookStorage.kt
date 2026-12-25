@@ -3,6 +3,30 @@ package com.minevra.wordbook.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class WordbookSnapshot(
+    val id: String,
+    val dateKey: String,
+    val createdAt: Long,
+    val label: String,
+    val tags: List<TagItem>,
+    val entries: List<WordEntry>
+)
+
+data class SnapshotModifiedPair(
+    val currentEntry: WordEntry,
+    val snapshotEntry: WordEntry
+)
+
+data class SnapshotDiff(
+    val willAdd: List<WordEntry>,
+    val willRemove: List<WordEntry>,
+    val willModify: List<SnapshotModifiedPair>,
+    val unchangedCount: Int
+)
 
 data class TrashedEntry(
     val entry: WordEntry,
@@ -22,6 +46,9 @@ class WordbookStorage(context: Context) {
     private val prefs = context.getSharedPreferences("minevra_wordbook_prefs", Context.MODE_PRIVATE)
 
     companion object {
+        const val CURRENT_WORDBOOK_SCHEMA_VERSION = 2
+        const val MAX_AUTO_SNAPSHOTS = 5
+
         private const val KEY_LEGACY_FOLDERS = "folders_json_v1"
         private const val KEY_TAGS = "tags_json_v2"
         private const val KEY_ENTRIES = "entries_json_v1"
@@ -32,7 +59,54 @@ class WordbookStorage(context: Context) {
         private const val KEY_FONT_SIZE_STEP = "font_size_step_v1"
         private const val KEY_GLOW_ENABLED = "glow_enabled_v1"
         private const val KEY_TRASH = "trash_json_v1"
+        private const val KEY_WORDBOOK_SCHEMA_VERSION = "wordbook_schema_version_v1"
+        private const val KEY_AUTO_SNAPSHOTS = "wordbook_auto_snapshots_v1"
+        private const val KEY_LAST_SNAPSHOT_DAY = "wordbook_last_snapshot_day_v1"
         private const val THIRTY_DAYS_MS = 30L * 24L * 60L * 60L * 1000L
+
+        fun computeSnapshotDiff(
+            currentEntries: List<WordEntry>,
+            snapshotEntries: List<WordEntry>
+        ): SnapshotDiff {
+            val currentByKey = currentEntries.associateBy { it.normalizedKey }
+            val snapshotByKey = snapshotEntries.associateBy { it.normalizedKey }
+
+            val willAdd = ArrayList<WordEntry>()
+            val willModify = ArrayList<SnapshotModifiedPair>()
+            var unchanged = 0
+
+            for (snap in snapshotEntries) {
+                val cur = currentByKey[snap.normalizedKey]
+                if (cur == null) {
+                    willAdd.add(snap)
+                } else if (isEntryChanged(cur, snap)) {
+                    willModify.add(SnapshotModifiedPair(currentEntry = cur, snapshotEntry = snap))
+                } else {
+                    unchanged++
+                }
+            }
+
+            val willRemove = currentEntries.filter { it.normalizedKey !in snapshotByKey }
+
+            return SnapshotDiff(
+                willAdd = willAdd,
+                willRemove = willRemove,
+                willModify = willModify,
+                unchangedCount = unchanged
+            )
+        }
+
+        private fun isEntryChanged(a: WordEntry, b: WordEntry): Boolean {
+            return a.type != b.type ||
+                a.allMeanings != b.allMeanings ||
+                a.tagIds.toSet() != b.tagIds.toSet() ||
+                a.example.trim() != b.example.trim() ||
+                a.synonyms.toSet() != b.synonyms.toSet() ||
+                a.antonyms.toSet() != b.antonyms.toSet() ||
+                a.forms != b.forms ||
+                a.inflections != b.inflections ||
+                a.irregular != b.irregular
+        }
     }
 
     fun loadDarkTheme(defaultDark: Boolean): Boolean =
@@ -78,6 +152,149 @@ class WordbookStorage(context: Context) {
 
     fun saveGlowEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_GLOW_ENABLED, enabled).apply()
+    }
+
+    fun loadWordbookSchemaVersion(hasExistingEntries: Boolean): Int {
+        if (!prefs.contains(KEY_WORDBOOK_SCHEMA_VERSION)) {
+            return if (hasExistingEntries) 1 else CURRENT_WORDBOOK_SCHEMA_VERSION
+        }
+        return prefs.getInt(KEY_WORDBOOK_SCHEMA_VERSION, 1)
+    }
+
+    fun saveWordbookSchemaVersion(version: Int) {
+        prefs.edit().putInt(KEY_WORDBOOK_SCHEMA_VERSION, version).apply()
+    }
+
+    private fun todayDateKey(now: Long = System.currentTimeMillis()): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+
+    private fun formatSnapshotLabel(now: Long, prefix: String): String {
+        val fmt = SimpleDateFormat("MMM d · HH:mm", Locale.US).format(Date(now))
+        return "$prefix ($fmt)"
+    }
+
+    fun loadSnapshots(): List<WordbookSnapshot> {
+        val raw = prefs.getString(KEY_AUTO_SNAPSHOTS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<WordbookSnapshot>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val id = obj.optString("id", "").trim()
+                if (id.isEmpty()) continue
+                val dateKey = obj.optString("dateKey", "")
+                val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                val label = obj.optString("label", dateKey.ifBlank { "Backup" })
+                val tagsArr = obj.optJSONArray("tags")
+                val snapTags = if (tagsArr != null && tagsArr.length() > 0) {
+                    val tList = ArrayList<TagItem>(tagsArr.length())
+                    for (j in 0 until tagsArr.length()) {
+                        val tObj = tagsArr.getJSONObject(j)
+                        tList.add(
+                            TagItem(
+                                id = tObj.getString("id"),
+                                name = tObj.getString("name"),
+                                builtin = tObj.optBoolean("builtin", false)
+                            )
+                        )
+                    }
+                    tList
+                } else {
+                    WordData.DEFAULT_TAGS
+                }
+                val entriesArr = obj.optJSONArray("entries") ?: JSONArray()
+                val snapEntries = parseEntriesJson(entriesArr)
+                list.add(
+                    WordbookSnapshot(
+                        id = id,
+                        dateKey = dateKey,
+                        createdAt = createdAt,
+                        label = label,
+                        tags = snapTags,
+                        entries = snapEntries
+                    )
+                )
+            }
+            list.sortedByDescending { it.createdAt }.take(MAX_AUTO_SNAPSHOTS)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveSnapshots(snapshots: List<WordbookSnapshot>) {
+        val trimmed = snapshots.sortedByDescending { it.createdAt }.take(MAX_AUTO_SNAPSHOTS)
+        val arr = JSONArray()
+        for (snap in trimmed) {
+            arr.put(JSONObject().apply {
+                put("id", snap.id)
+                put("dateKey", snap.dateKey)
+                put("createdAt", snap.createdAt)
+                put("label", snap.label)
+                put("tags", tagsToJson(snap.tags))
+                put("entries", entriesToJson(snap.entries))
+            })
+        }
+        prefs.edit().putString(KEY_AUTO_SNAPSHOTS, arr.toString()).apply()
+    }
+
+    /**
+     * Takes a daily automatic snapshot on the first app launch of the day (max 5 snapshots).
+     */
+    fun ensureDailySnapshot(tags: List<TagItem>, entries: List<WordEntry>): List<WordbookSnapshot> {
+        val existing = loadSnapshots()
+        if (entries.isEmpty()) return existing
+        val now = System.currentTimeMillis()
+        val today = todayDateKey(now)
+        val lastDay = prefs.getString(KEY_LAST_SNAPSHOT_DAY, null)
+        if (lastDay == today && existing.any { it.dateKey == today }) {
+            return existing
+        }
+        val newSnap = WordbookSnapshot(
+            id = "snap_${today}_$now",
+            dateKey = today,
+            createdAt = now,
+            label = formatSnapshotLabel(now, "Daily Auto-Backup"),
+            tags = tags,
+            entries = entries
+        )
+        val updated = (listOf(newSnap) + existing.filterNot { it.dateKey == today && it.label.startsWith("Daily") })
+            .sortedByDescending { it.createdAt }
+            .take(MAX_AUTO_SNAPSHOTS)
+        saveSnapshots(updated)
+        prefs.edit().putString(KEY_LAST_SNAPSHOT_DAY, today).apply()
+        return updated
+    }
+
+    /**
+     * Saves an immediate safety snapshot (e.g. before upgrading or restoring a backup), capped at 5.
+     */
+    fun saveNamedSnapshot(
+        prefix: String,
+        tags: List<TagItem>,
+        entries: List<WordEntry>
+    ): List<WordbookSnapshot> {
+        val existing = loadSnapshots()
+        val now = System.currentTimeMillis()
+        val today = todayDateKey(now)
+        val newSnap = WordbookSnapshot(
+            id = "snap_${now}_${(100..999).random()}",
+            dateKey = today,
+            createdAt = now,
+            label = formatSnapshotLabel(now, prefix),
+            tags = tags,
+            entries = entries
+        )
+        val updated = (listOf(newSnap) + existing)
+            .sortedByDescending { it.createdAt }
+            .take(MAX_AUTO_SNAPSHOTS)
+        saveSnapshots(updated)
+        return updated
+    }
+
+    fun deleteSnapshot(snapshotId: String): List<WordbookSnapshot> {
+        val updated = loadSnapshots().filterNot { it.id == snapshotId }
+        saveSnapshots(updated)
+        return updated
     }
 
     fun loadTrash(): List<TrashedEntry> {

@@ -107,10 +107,6 @@ fun BulkExtractSheet(
     val selectedWords = remember { mutableStateListOf<String>() }
     val selectedTagIds = remember { mutableStateListOf<String>() }
 
-    val existingKeys = remember(existingEntries) {
-        existingEntries.map { it.normalizedKey }.toSet()
-    }
-
     fun runExtraction(text: String, skipCommon: Boolean, dictOnly: Boolean, preserveSelection: Boolean = false) {
         if (text.isBlank()) {
             candidates = emptyList()
@@ -123,7 +119,7 @@ fun BulkExtractSheet(
             val extracted = withContext(Dispatchers.Default) {
                 TextWordExtractor.extractCandidates(
                     rawText = text,
-                    existingKeys = existingKeys,
+                    existingEntries = existingEntries,
                     dictionaryEngine = dictionaryEngine,
                     skipStopWords = skipCommon,
                     dictionaryOnly = dictOnly
@@ -507,6 +503,8 @@ fun BulkExtractSheet(
                             ) {
                                 shown.forEach { cand ->
                                     if (cand.alreadySaved) {
+                                        val matchedRef = cand.matchedExistingWord
+                                            ?.takeIf { !it.equals(cand.word, ignoreCase = true) }
                                         Row(
                                             modifier = Modifier
                                                 .alpha(0.55f)
@@ -523,7 +521,7 @@ fun BulkExtractSheet(
                                                 color = c.inkMuted
                                             )
                                             Text(
-                                                text = "saved",
+                                                text = if (matchedRef != null) "saved · $matchedRef" else "saved",
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = 9.5.sp,
                                                 color = c.inkMuted
@@ -624,7 +622,7 @@ fun BulkExtractSheet(
                                         TextWordExtractor.buildEntriesFromSelection(
                                             selectedWords = wordsCopy,
                                             tagIds = tagsCopy,
-                                            existingKeys = existingKeys,
+                                            existingEntries = existingEntries,
                                             dictionaryEngine = dictionaryEngine
                                         )
                                     }

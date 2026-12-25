@@ -60,6 +60,7 @@ import com.minevra.wordbook.data.OnlineWordLookup
 import com.minevra.wordbook.data.RemoteVocabList
 import com.minevra.wordbook.data.VocabListRepository
 import com.minevra.wordbook.data.WordEntry
+import com.minevra.wordbook.data.WordFamilyMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,8 +92,37 @@ fun VocabListsPage(
     var isImportingOnline by remember { mutableStateOf(false) }
     var importProgressText by remember { mutableStateOf("") }
 
-    val existingKeys = remember(existingEntries) {
-        existingEntries.map { it.normalizedKey }.toSet()
+    var savedMatchByWord by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    LaunchedEffect(words, existingEntries) {
+        if (words.isEmpty() || existingEntries.isEmpty()) {
+            savedMatchByWord = emptyMap()
+            return@LaunchedEffect
+        }
+        savedMatchByWord = withContext(Dispatchers.Default) {
+            val formIndex = WordFamilyMatcher.buildFormIndex(existingEntries, dictionaryEngine)
+            val result = HashMap<String, String>()
+            for (rawWord in words) {
+                val clean = rawWord.trim().lowercase()
+                if (clean.isEmpty()) continue
+                var matched = formIndex[clean]
+                if (matched == null) {
+                    val candForms = WordFamilyMatcher.collectCandidateFormKeys(clean, dictionaryEngine)
+                    for (cf in candForms) {
+                        val found = formIndex[cf]
+                        if (found != null) {
+                            matched = found
+                            break
+                        }
+                    }
+                }
+                if (matched != null) {
+                    result[clean] = matched.displayHeadword
+                }
+            }
+            result
+        }
+        selectedWords.retainAll { it.trim().lowercase() !in savedMatchByWord }
     }
 
     fun loadLists(force: Boolean) {
@@ -317,8 +347,8 @@ fun VocabListsPage(
             }
         } else {
             // Inside a Selected Vocabulary List
-            val unsavedWords = remember(words, existingKeys) {
-                words.filter { it.trim().lowercase() !in existingKeys }
+            val unsavedWords = remember(words, savedMatchByWord) {
+                words.filter { it.trim().lowercase() !in savedMatchByWord }
             }
 
             if (words.isNotEmpty() && !isLoadingWords) {
@@ -501,7 +531,9 @@ fun VocabListsPage(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(items = words, key = { it }) { word ->
-                            val isSaved = word.trim().lowercase() in existingKeys
+                            val matchedExisting = savedMatchByWord[word.trim().lowercase()]
+                            val isSaved = matchedExisting != null
+                            val matchedRef = matchedExisting?.takeIf { !it.equals(word.trim(), ignoreCase = true) }
                             val isPicked = word in selectedWords
 
                             Row(
@@ -554,7 +586,7 @@ fun VocabListsPage(
                                             .padding(horizontal = 9.dp, vertical = 3.dp)
                                     ) {
                                         Text(
-                                            text = "saved",
+                                            text = if (matchedRef != null) "saved · $matchedRef" else "saved",
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 10.sp,
                                             color = c.inkMuted

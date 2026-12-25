@@ -90,6 +90,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -120,6 +121,7 @@ import com.minevra.wordbook.data.SortMode
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordData
 import com.minevra.wordbook.data.WordEntry
+import com.minevra.wordbook.data.WordFamilyMatcher
 import com.minevra.wordbook.data.WordForms
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -2045,11 +2047,28 @@ fun EntryBottomSheet(
         EntryType.PHRASAL -> phrasalText.trim().lowercase()
         EntryType.IRREGULAR -> irregV1.trim().ifEmpty { irregV2.trim().ifEmpty { irregV3.trim() } }.lowercase()
     }
-    val duplicateEntry = remember(candidateKey, existingEntries, editingEntry) {
-        if (candidateKey.isEmpty()) null
-        else existingEntries.firstOrNull { e ->
-            e.id != editingEntry?.id && e.normalizedKey == candidateKey
-        }
+    val extraCandidateForms = when (entryType) {
+        EntryType.WORD -> listOf(
+            formNoun, formVerb, formAdj, formAdv,
+            inflPlural, inflThirdPerson, inflIng, inflPast, inflComp, inflSup
+        )
+        EntryType.IRREGULAR -> listOf(irregV1, irregV2, irregV3)
+        EntryType.PHRASAL -> emptyList()
+    }
+    val duplicateEntry = remember(
+        candidateKey,
+        extraCandidateForms,
+        existingEntries,
+        editingEntry
+    ) {
+        if (candidateKey.isEmpty() && extraCandidateForms.all { it.isBlank() }) null
+        else WordFamilyMatcher.findMatchingEntry(
+            candidateWord = candidateKey,
+            existingEntries = existingEntries,
+            dictionaryEngine = dictionaryEngine,
+            excludeId = editingEntry?.id,
+            extraCandidateForms = extraCandidateForms
+        )
     }
 
     fun applyForms(word: String) {
@@ -2792,14 +2811,18 @@ fun EntryBottomSheet(
                     }
 
                     PrimaryPillButton(
-                        text = if (editingEntry != null) "Update Entry" else "Save to Wordbook",
+                        text = when {
+                            duplicateEntry != null -> "Already in Wordbook"
+                            editingEntry != null -> "Update Entry"
+                            else -> "Save to Wordbook"
+                        },
                         onClick = {
                             if (prepInput.isNotBlank()) addPreposition(prepInput)
                             if (synInput.isNotBlank()) addSynonym(synInput)
                             if (antInput.isNotBlank()) addAntonym(antInput)
 
                             if (duplicateEntry != null) {
-                                onShowToast("This word is already in your wordbook")
+                                onShowToast("Already in wordbook as \"${duplicateEntry.displayHeadword}\"")
                                 return@PrimaryPillButton
                             }
 
@@ -2873,7 +2896,9 @@ fun EntryBottomSheet(
                             )
                             onSave(record)
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .alpha(if (duplicateEntry != null) 0.45f else 1f)
                     )
                 }
             }
@@ -2904,7 +2929,7 @@ private fun DuplicateBanner(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "\"${dup.displayHeadword}\" is already saved.",
+                text = "Already in wordbook as \"${dup.displayHeadword}\" (same word or form).",
                 color = c.danger,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,

@@ -104,13 +104,19 @@ import com.minevra.wordbook.data.AppMetadata
 import com.minevra.wordbook.data.ReminderSettings
 import com.minevra.wordbook.data.TrashedEntry
 import com.minevra.wordbook.data.UserProfile
+import com.minevra.wordbook.data.WordEntry
+import com.minevra.wordbook.data.WordbookSnapshot
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private enum class SettingsSubPage {
     MAIN,
     APPEARANCE,
     PREFERENCES,
     DATA,
+    VERSIONS,
     TRASH,
     SUPPORT,
     ABOUT,
@@ -349,6 +355,13 @@ fun SettingsFullScreen(
     onToggleSoundEffects: (Boolean) -> Unit = {},
     reminderSettings: ReminderSettings,
     onUpdateReminder: (ReminderSettings) -> Unit,
+    snapshots: List<WordbookSnapshot> = emptyList(),
+    currentEntries: List<WordEntry> = emptyList(),
+    wordbookSchemaVersion: Int = 2,
+    onRestoreSnapshot: (WordbookSnapshot) -> Unit = {},
+    onCreateManualSnapshot: () -> Unit = {},
+    onDeleteSnapshot: (String) -> Unit = {},
+    onOpenWordbookUpgrade: () -> Unit = {},
     onRedownloadDict: () -> Unit,
     onOpenImportCenter: () -> Unit,
     onExportBackup: () -> Unit,
@@ -362,6 +375,7 @@ fun SettingsFullScreen(
 
     var subPage by remember(visible) { mutableStateOf(SettingsSubPage.MAIN) }
     var showEditProfile by remember(visible) { mutableStateOf(false) }
+    var previewingSnapshot by remember(visible) { mutableStateOf<WordbookSnapshot?>(null) }
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -374,9 +388,10 @@ fun SettingsFullScreen(
 
     BackHandler(enabled = visible) {
         when {
+            previewingSnapshot != null -> previewingSnapshot = null
             showEditProfile -> showEditProfile = false
             subPage == SettingsSubPage.CHANGELOG -> subPage = SettingsSubPage.ABOUT
-            subPage == SettingsSubPage.TRASH -> subPage = SettingsSubPage.DATA
+            subPage == SettingsSubPage.TRASH || subPage == SettingsSubPage.VERSIONS -> subPage = SettingsSubPage.DATA
             subPage != SettingsSubPage.MAIN -> subPage = SettingsSubPage.MAIN
             else -> onDismiss()
         }
@@ -420,7 +435,7 @@ fun SettingsFullScreen(
                             when (subPage) {
                                 SettingsSubPage.MAIN -> onDismiss()
                                 SettingsSubPage.CHANGELOG -> subPage = SettingsSubPage.ABOUT
-                                SettingsSubPage.TRASH -> subPage = SettingsSubPage.DATA
+                                SettingsSubPage.TRASH, SettingsSubPage.VERSIONS -> subPage = SettingsSubPage.DATA
                                 else -> subPage = SettingsSubPage.MAIN
                             }
                         }
@@ -431,6 +446,7 @@ fun SettingsFullScreen(
                             SettingsSubPage.APPEARANCE -> "Appearance"
                             SettingsSubPage.PREFERENCES -> "Preferences"
                             SettingsSubPage.DATA -> "Data & Backup"
+                            SettingsSubPage.VERSIONS -> "Wordbook Versions"
                             SettingsSubPage.TRASH -> "Trash Bin"
                             SettingsSubPage.SUPPORT -> "Support"
                             SettingsSubPage.ABOUT -> "About this app"
@@ -1115,6 +1131,13 @@ fun SettingsFullScreen(
                         SettingsSubPage.DATA -> {
                             SettingsCardGroup {
                                 SettingsRowItem(
+                                    icon = Icons.Rounded.History,
+                                    title = "Wordbook Versions & Backups",
+                                    trailingText = "${snapshots.size}/5",
+                                    onClick = { subPage = SettingsSubPage.VERSIONS }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
                                     icon = Icons.Rounded.Upload,
                                     title = "Import & Recent Uploads",
                                     onClick = onOpenImportCenter
@@ -1138,6 +1161,120 @@ fun SettingsFullScreen(
                                     trailingText = if (trashEntries.isEmpty()) "Empty" else "${trashEntries.size} items",
                                     onClick = { subPage = SettingsSubPage.TRASH }
                                 )
+                            }
+                        }
+
+                        SettingsSubPage.VERSIONS -> {
+                            Text(
+                                text = "Automatic daily backups are created on your first launch each day (up to 5 saved). Tap any version to preview what will be added or removed.",
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+
+                            SettingsCardGroup {
+                                SettingsInfoRow("Wordbook Format", "v$wordbookSchemaVersion")
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsRowItem(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    title = "Check Word Improvements & Duplicates",
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenWordbookUpgrade()
+                                    }
+                                )
+                            }
+
+                            PrimaryPillButton(
+                                text = "Save Backup Snapshot Now",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onCreateManualSnapshot()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Text(
+                                text = "SAVED VERSIONS (${snapshots.size}/5)",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+
+                            if (snapshots.isEmpty()) {
+                                SettingsCardGroup {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 18.dp, vertical = 26.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "No snapshots saved yet.",
+                                            fontSize = 14.sp,
+                                            color = c.inkMuted
+                                        )
+                                    }
+                                }
+                            } else {
+                                SettingsCardGroup {
+                                    snapshots.forEachIndexed { idx, snap ->
+                                        val stamp = remember(snap.createdAt) {
+                                            SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.US).format(Date(snap.createdAt))
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    previewingSnapshot = snap
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text(
+                                                    text = snap.label,
+                                                    fontSize = 14.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = c.ink
+                                                )
+                                                Text(
+                                                    text = "$stamp · ${snap.entries.size} words · ${snap.tags.size} tags",
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.sp,
+                                                    color = c.inkMuted
+                                                )
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                SmallIconButton(
+                                                    icon = Icons.Rounded.Delete,
+                                                    contentDescription = "Delete snapshot",
+                                                    onClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onDeleteSnapshot(snap.id)
+                                                    }
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ChevronRight,
+                                                    contentDescription = "Compare",
+                                                    tint = c.inkMuted,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        if (idx < snapshots.lastIndex) {
+                                            HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -1445,6 +1582,19 @@ fun SettingsFullScreen(
                 },
                 onDismiss = { showEditProfile = false }
             )
+
+            val snapToPreview = previewingSnapshot
+            if (snapToPreview != null) {
+                SnapshotDiffRestoreScreen(
+                    snapshot = snapToPreview,
+                    currentEntries = currentEntries,
+                    onConfirmRestore = { chosen ->
+                        onRestoreSnapshot(chosen)
+                        previewingSnapshot = null
+                    },
+                    onBack = { previewingSnapshot = null }
+                )
+            }
         }
     }
 }

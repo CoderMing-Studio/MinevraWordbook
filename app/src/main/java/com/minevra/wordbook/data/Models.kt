@@ -39,7 +39,8 @@ data class ExtractedWordCandidate(
     val word: String,
     val frequency: Int,
     val alreadySaved: Boolean,
-    val inDictionary: Boolean
+    val inDictionary: Boolean,
+    val matchedExistingWord: String? = null
 )
 
 data class IncomingTextRequest(

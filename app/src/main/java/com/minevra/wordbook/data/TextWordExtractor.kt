@@ -41,12 +41,14 @@ object TextWordExtractor {
 
     fun extractCandidates(
         rawText: String,
-        existingKeys: Set<String>,
+        existingEntries: List<WordEntry>,
         dictionaryEngine: DictionaryEngine,
         skipStopWords: Boolean = true,
         dictionaryOnly: Boolean = true
     ): List<ExtractedWordCandidate> {
         if (rawText.isBlank()) return emptyList()
+
+        val formIndex = WordFamilyMatcher.buildFormIndex(existingEntries, dictionaryEngine)
 
         val counts = LinkedHashMap<String, Int>()
         for (match in WORD_TOKEN_REGEX.findAll(rawText)) {
@@ -63,12 +65,26 @@ object TextWordExtractor {
                     part.length >= 2 && dictionaryEngine.containsWord(part)
                 })
             if (dictionaryOnly && !inDict) continue
+
+            var matchedEntry = formIndex[word]
+            if (matchedEntry == null) {
+                val candForms = WordFamilyMatcher.collectCandidateFormKeys(word, dictionaryEngine)
+                for (cf in candForms) {
+                    val found = formIndex[cf]
+                    if (found != null) {
+                        matchedEntry = found
+                        break
+                    }
+                }
+            }
+
             candidates.add(
                 ExtractedWordCandidate(
                     word = word,
                     frequency = freq,
-                    alreadySaved = word in existingKeys,
-                    inDictionary = inDict
+                    alreadySaved = matchedEntry != null,
+                    inDictionary = inDict,
+                    matchedExistingWord = matchedEntry?.displayHeadword
                 )
             )
         }
@@ -80,18 +96,21 @@ object TextWordExtractor {
     fun buildEntriesFromSelection(
         selectedWords: List<String>,
         tagIds: List<String>,
-        existingKeys: Set<String>,
+        existingEntries: List<WordEntry>,
         dictionaryEngine: DictionaryEngine
     ): List<WordEntry> {
         val cleanTags = tagIds.distinct().ifEmpty { listOf("general") }
         val baseTime = System.currentTimeMillis()
-        val seen = HashSet<String>(existingKeys)
+        val seenForms = WordFamilyMatcher.buildFormIndex(existingEntries, dictionaryEngine).keys.toHashSet()
         val result = ArrayList<WordEntry>(selectedWords.size)
 
         selectedWords.forEachIndexed { idx, raw ->
             val clean = raw.trim().lowercase()
-            if (clean.isEmpty() || clean in seen) return@forEachIndexed
-            seen.add(clean)
+            if (clean.isEmpty()) return@forEachIndexed
+            val candForms = WordFamilyMatcher.collectCandidateFormKeys(clean, dictionaryEngine)
+            if (clean in seenForms || candForms.any { it in seenForms }) return@forEachIndexed
+            seenForms.add(clean)
+            seenForms.addAll(candForms)
 
             val (forms, _) = dictionaryEngine.extractWordForms(clean)
             val inflections = dictionaryEngine.extractInflections(clean, forms)

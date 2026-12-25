@@ -95,10 +95,13 @@ import com.minevra.wordbook.data.UpdateChecker
 import com.minevra.wordbook.data.UserProfileStore
 import com.minevra.wordbook.widget.WidgetPrefs
 import com.minevra.wordbook.data.WordEntry
+import com.minevra.wordbook.data.DuplicateFormConflict
 import com.minevra.wordbook.data.LearnProgressStore
 import com.minevra.wordbook.data.ReminderScheduler
 import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TrashedEntry
+import com.minevra.wordbook.data.WordFamilyMatcher
+import com.minevra.wordbook.data.WordbookSnapshot
 import com.minevra.wordbook.data.WordbookStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -136,6 +139,12 @@ fun WordbookApp(
     var tags by remember { mutableStateOf(storage.loadTags()) }
     var entries by remember { mutableStateOf(storage.loadEntries()) }
     var trashEntries by remember { mutableStateOf(storage.loadTrash()) }
+    var snapshots by remember { mutableStateOf(storage.loadSnapshots()) }
+    var wordbookSchemaVersion by remember { mutableIntStateOf(storage.loadWordbookSchemaVersion(entries.isNotEmpty())) }
+    var showUpgradeSheet by remember { mutableStateOf(false) }
+    var upgradeInflectionCount by remember { mutableIntStateOf(0) }
+    var upgradeConflicts by remember { mutableStateOf<List<DuplicateFormConflict>>(emptyList()) }
+    var upgradeScanReady by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val activePage = pagerState.currentPage
     var learnSubScreenOpen by remember { mutableStateOf(false) }
@@ -317,6 +326,50 @@ fun WordbookApp(
             setupState = setupState.copy(visible = false)
         } else {
             startFullDownload()
+        }
+    }
+
+    // Take an automatic daily snapshot on first launch of the day (max 5 snapshots)
+    LaunchedEffect(Unit) {
+        if (entries.isNotEmpty()) {
+            val updatedSnaps = withContext(Dispatchers.IO) {
+                storage.ensureDailySnapshot(tags, entries)
+            }
+            snapshots = updatedSnaps
+        }
+    }
+
+    fun runUpgradeScan(openSheetAfter: Boolean = false) {
+        scope.launch {
+            val (inflCount, conflicts) = withContext(Dispatchers.Default) {
+                val count = entries.count { e ->
+                    e.type == com.minevra.wordbook.data.EntryType.WORD &&
+                        (e.inflections == null || !e.inflections.hasAny) &&
+                        dictionaryEngine.extractInflections(e.word, e.forms).hasAny
+                }
+                val dupPairs = WordFamilyMatcher.findDuplicateFormConflicts(entries, dictionaryEngine)
+                count to dupPairs
+            }
+            upgradeInflectionCount = inflCount
+            upgradeConflicts = conflicts
+            upgradeScanReady = true
+            if (openSheetAfter) {
+                showUpgradeSheet = true
+            } else if (wordbookSchemaVersion < WordbookStorage.CURRENT_WORDBOOK_SCHEMA_VERSION &&
+                inflCount == 0 && conflicts.isEmpty()
+            ) {
+                // Nothing to migrate; bump schema version silently so banner never shows unnecessarily
+                wordbookSchemaVersion = WordbookStorage.CURRENT_WORDBOOK_SCHEMA_VERSION
+                storage.saveWordbookSchemaVersion(wordbookSchemaVersion)
+            }
+        }
+    }
+
+    LaunchedEffect(wordbookSchemaVersion, dictWordCount) {
+        if (wordbookSchemaVersion < WordbookStorage.CURRENT_WORDBOOK_SCHEMA_VERSION &&
+            entries.isNotEmpty() && dictWordCount > 0 && !upgradeScanReady
+        ) {
+            runUpgradeScan(openSheetAfter = false)
         }
     }
 
@@ -612,14 +665,24 @@ fun WordbookApp(
                         unknownWordIds = u
                     },
                     onAddEntries = { newItems, listTitle ->
-                        val existingSet = entries.map { it.normalizedKey }.toHashSet()
-                        val filteredNew = newItems.filter { it.normalizedKey !in existingSet }
+                        val formIndex = WordFamilyMatcher.buildFormIndex(entries, dictionaryEngine)
+                        val seenForms = formIndex.keys.toHashSet()
+                        val filteredNew = ArrayList<WordEntry>()
+                        for (item in newItems) {
+                            val candForms = WordFamilyMatcher.collectEntryFormKeys(item, dictionaryEngine)
+                            if (item.normalizedKey !in seenForms && candForms.none { it in seenForms }) {
+                                filteredNew.add(item)
+                                seenForms.add(item.normalizedKey)
+                                seenForms.addAll(candForms)
+                            }
+                        }
                         if (filteredNew.isNotEmpty()) {
                             entries = filteredNew + entries
                             storage.saveEntries(entries)
+                            WidgetPrefs.refreshAllWidgets(context)
                             showToast("Added ${filteredNew.size} words from $listTitle")
                         } else {
-                            showToast("Selected words are already saved")
+                            showToast("Selected words (or their forms) are already saved")
                         }
                     },
                     onManualEditWord = { word ->
@@ -962,11 +1025,10 @@ fun WordbookApp(
                     ),
                     verticalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
-                    val upgradableCount = entries.count { e ->
-                        e.type == com.minevra.wordbook.data.EntryType.WORD &&
-                            (e.inflections == null || !e.inflections.hasAny)
-                    }
-                    if (!dismissedUpgradeBanner && upgradableCount > 0 && searchQuery.isBlank() && activeTagId == "all" && !selectionMode) {
+                    val needsSchemaUpgrade = wordbookSchemaVersion < WordbookStorage.CURRENT_WORDBOOK_SCHEMA_VERSION &&
+                        upgradeScanReady &&
+                        (upgradeInflectionCount > 0 || upgradeConflicts.isNotEmpty())
+                    if (!dismissedUpgradeBanner && needsSchemaUpgrade && searchQuery.isBlank() && activeTagId == "all" && !selectionMode) {
                         item(key = "word_improvements_banner") {
                             Column(
                                 modifier = Modifier
@@ -983,7 +1045,7 @@ fun WordbookApp(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Word Improvements Available",
+                                        text = "Wordbook Upgrade (v$wordbookSchemaVersion → v${WordbookStorage.CURRENT_WORDBOOK_SCHEMA_VERSION})",
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = c.ink
@@ -997,33 +1059,24 @@ fun WordbookApp(
                                             .clickable { dismissedUpgradeBanner = true }
                                     )
                                 }
+                                val summaryParts = buildList {
+                                    if (upgradeInflectionCount > 0) {
+                                        add("$upgradeInflectionCount ${if (upgradeInflectionCount == 1) "word" else "words"} with new inflections")
+                                    }
+                                    if (upgradeConflicts.isNotEmpty()) {
+                                        add("${upgradeConflicts.size} same-form ${if (upgradeConflicts.size == 1) "duplicate" else "duplicates"} to review")
+                                    }
+                                }.joinToString(" and ")
                                 Text(
-                                    text = "$upgradableCount existing ${if (upgradableCount == 1) "word" else "words"} can be upgraded with automatic inflections (plural, -ing, -ed, comparative).",
+                                    text = "One-time wordbook update ready: $summaryParts.",
                                     fontSize = 12.5.sp,
                                     lineHeight = 18.sp,
                                     color = c.inkSecondary
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PrimaryPillButton(
-                                        text = "Update Words",
-                                        onClick = {
-                                            scope.launch {
-                                                val upgraded = withContext(Dispatchers.Default) {
-                                                    entries.map { e ->
-                                                        if (e.type == com.minevra.wordbook.data.EntryType.WORD &&
-                                                            (e.inflections == null || !e.inflections.hasAny)
-                                                        ) {
-                                                            val infl = dictionaryEngine.extractInflections(e.word, e.forms)
-                                                            if (infl.hasAny) e.copy(inflections = infl) else e
-                                                        } else e
-                                                    }
-                                                }
-                                                entries = upgraded
-                                                storage.saveEntries(entries)
-                                                dismissedUpgradeBanner = true
-                                                showToast("Updated $upgradableCount words with inflections")
-                                            }
-                                        },
+                                        text = "Review & Upgrade",
+                                        onClick = { showUpgradeSheet = true },
                                         verticalPadding = 8.dp,
                                         horizontalPadding = 16.dp
                                     )
@@ -1519,6 +1572,32 @@ fun WordbookApp(
                 ReminderScheduler.saveAndSchedule(context, next)
                 showToast(if (next.enabled) "Reminder set for ${next.formattedTime}" else "Daily reminder disabled")
             },
+            snapshots = snapshots,
+            currentEntries = entries,
+            wordbookSchemaVersion = wordbookSchemaVersion,
+            onRestoreSnapshot = { chosen ->
+                val safety = storage.saveNamedSnapshot("Before Restore", tags, entries)
+                tags = chosen.tags.ifEmpty { com.minevra.wordbook.data.WordData.DEFAULT_TAGS }
+                entries = chosen.entries
+                activeTagId = "all"
+                selectedEntryIds = emptySet()
+                storage.saveTags(tags)
+                storage.saveEntries(entries)
+                snapshots = safety
+                WidgetPrefs.refreshAllWidgets(context)
+                showToast("Switched to \"${chosen.label}\" (${chosen.entries.size} words)")
+            },
+            onCreateManualSnapshot = {
+                snapshots = storage.saveNamedSnapshot("Manual Backup", tags, entries)
+                showToast("Snapshot saved (${snapshots.size}/5)")
+            },
+            onDeleteSnapshot = { snapId ->
+                snapshots = storage.deleteSnapshot(snapId)
+                showToast("Snapshot removed")
+            },
+            onOpenWordbookUpgrade = {
+                runUpgradeScan(openSheetAfter = true)
+            },
             onRedownloadDict = {
                 showSettingsDialog = false
                 startFullDownload()
@@ -1542,6 +1621,75 @@ fun WordbookApp(
             },
             onShowToast = ::showToast,
             onDismiss = { showSettingsDialog = false }
+        )
+
+        WordbookUpgradeSheet(
+            visible = showUpgradeSheet,
+            currentSchemaVersion = wordbookSchemaVersion,
+            targetSchemaVersion = WordbookStorage.CURRENT_WORDBOOK_SCHEMA_VERSION,
+            inflectionUpgradeCount = upgradeInflectionCount,
+            duplicateConflicts = upgradeConflicts,
+            onApplyUpgrade = { approvedMerges ->
+                scope.launch {
+                    val safety = withContext(Dispatchers.IO) {
+                        storage.saveNamedSnapshot("Pre-Upgrade", tags, entries)
+                    }
+                    snapshots = safety
+
+                    val (finalEntries, mergedCount, inflUpdatedCount) = withContext(Dispatchers.Default) {
+                        var updatedInfl = 0
+                        val byId = LinkedHashMap<String, WordEntry>(entries.size)
+                        for (e in entries) {
+                            val next = if (e.type == com.minevra.wordbook.data.EntryType.WORD &&
+                                (e.inflections == null || !e.inflections.hasAny)
+                            ) {
+                                val infl = dictionaryEngine.extractInflections(e.word, e.forms)
+                                if (infl.hasAny) {
+                                    updatedInfl++
+                                    e.copy(inflections = infl)
+                                } else e
+                            } else e
+                            byId[next.id] = next
+                        }
+
+                        var merged = 0
+                        for (action in approvedMerges) {
+                            val keep = byId[action.keepId]
+                            val dup = byId[action.mergeId]
+                            if (keep != null && dup != null && keep.id != dup.id) {
+                                byId[keep.id] = WordFamilyMatcher.mergeEntries(keep, dup)
+                                byId.remove(dup.id)
+                                merged++
+                            }
+                        }
+                        Triple(byId.values.toList(), merged, updatedInfl)
+                    }
+
+                    entries = finalEntries
+                    storage.saveEntries(entries)
+                    wordbookSchemaVersion = WordbookStorage.CURRENT_WORDBOOK_SCHEMA_VERSION
+                    storage.saveWordbookSchemaVersion(wordbookSchemaVersion)
+                    dismissedUpgradeBanner = true
+                    showUpgradeSheet = false
+                    upgradeInflectionCount = 0
+                    upgradeConflicts = emptyList()
+                    WidgetPrefs.refreshAllWidgets(context)
+
+                    val msg = buildList {
+                        if (inflUpdatedCount > 0) add("$inflUpdatedCount inflections updated")
+                        if (mergedCount > 0) add("$mergedCount duplicates merged")
+                    }.joinToString(" · ").ifEmpty { "Wordbook upgraded to v$wordbookSchemaVersion" }
+                    showToast(msg)
+                }
+            },
+            onSkipForever = {
+                wordbookSchemaVersion = WordbookStorage.CURRENT_WORDBOOK_SCHEMA_VERSION
+                storage.saveWordbookSchemaVersion(wordbookSchemaVersion)
+                dismissedUpgradeBanner = true
+                showUpgradeSheet = false
+                showToast("Marked wordbook up to date (v$wordbookSchemaVersion)")
+            },
+            onDismiss = { showUpgradeSheet = false }
         )
 
         // Import Center, Recent Uploads & Conflict Resolution Sheet
