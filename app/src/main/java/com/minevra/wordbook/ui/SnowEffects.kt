@@ -5,10 +5,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,8 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -32,7 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -44,12 +38,11 @@ private class SnowFlake(
     val swayAmpNorm: Float,
     val swayFreq: Float,
     val phase: Float,
-    val alpha: Float,
-    val isCrystal: Boolean
+    val alpha: Float
 )
 
 /**
- * Lightweight 60fps full-screen snowfall overlay rendered over all screens
+ * Clean, subtle 60fps full-screen snowfall overlay rendered over all screens
  * whenever a dynamic Snow theme (Frost Snow or Winter Night) is active.
  * Does not intercept touch events.
  */
@@ -63,18 +56,17 @@ fun FullScreenSnowfallOverlay(
 
     val flakes = remember {
         val rng = Random(4207)
-        List(58) { idx ->
+        List(44) {
             val depth = rng.nextFloat() // 0 = far, 1 = close
             SnowFlake(
                 xNorm = rng.nextFloat(),
                 yNorm = rng.nextFloat(),
-                radiusDp = 1.6f + depth * 3.0f,
-                speedNorm = 0.045f + depth * 0.095f,
-                swayAmpNorm = 0.006f + rng.nextFloat() * 0.016f,
-                swayFreq = 0.7f + rng.nextFloat() * 1.4f,
+                radiusDp = 1.0f + depth * 1.6f,
+                speedNorm = 0.035f + depth * 0.075f,
+                swayAmpNorm = 0.005f + rng.nextFloat() * 0.012f,
+                swayFreq = 0.6f + rng.nextFloat() * 1.2f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
-                alpha = 0.42f + depth * 0.50f,
-                isCrystal = idx % 5 == 0 && depth > 0.45f
+                alpha = 0.30f + depth * 0.50f
             )
         }
     }
@@ -104,13 +96,12 @@ fun FullScreenSnowfallOverlay(
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        // Read frameTick so Compose redraws smoothly each frame
         val tick = frameTick
         if (tick < 0) return@Canvas
 
         val w = size.width
         val h = size.height
-        val flakeFill = if (isDarkSnowTheme) Color(0xFFF3F9FF) else Color(0xFFFFFFFF)
+        val flakeFill = if (isDarkSnowTheme) Color(0xFFEAF3FF) else Color(0xFFFFFFFF)
         val haloColor = if (isDarkSnowTheme) Color(0xFF93C5FD) else Color(0xFF60A5FA)
 
         for (f in flakes) {
@@ -119,47 +110,19 @@ fun FullScreenSnowfallOverlay(
             val cy = f.yNorm * h
             val r = f.radiusDp.dp.toPx()
 
-            // Soft icy halo so white snow reads crisply on both light and dark surfaces
-            drawCircle(
-                color = haloColor.copy(alpha = f.alpha * if (isDarkSnowTheme) 0.22f else 0.32f),
-                radius = r * 1.65f,
-                center = Offset(cx, cy)
-            )
+            if (!isDarkSnowTheme) {
+                drawCircle(
+                    color = haloColor.copy(alpha = f.alpha * 0.25f),
+                    radius = r * 1.45f,
+                    center = Offset(cx, cy)
+                )
+            }
             drawCircle(
                 color = flakeFill.copy(alpha = f.alpha),
                 radius = r,
                 center = Offset(cx, cy)
             )
-
-            if (f.isCrystal) {
-                drawTinyCrystal(
-                    center = Offset(cx, cy),
-                    armLen = r * 1.6f,
-                    color = flakeFill.copy(alpha = f.alpha * 0.85f),
-                    strokePx = (r * 0.32f).coerceAtLeast(1f)
-                )
-            }
         }
-    }
-}
-
-private fun DrawScope.drawTinyCrystal(
-    center: Offset,
-    armLen: Float,
-    color: Color,
-    strokePx: Float
-) {
-    for (i in 0 until 3) {
-        val angle = (i * 60.0) * PI / 180.0
-        val dx = (cos(angle) * armLen).toFloat()
-        val dy = (sin(angle) * armLen).toFloat()
-        drawLine(
-            color = color,
-            start = Offset(center.x - dx, center.y - dy),
-            end = Offset(center.x + dx, center.y + dy),
-            strokeWidth = strokePx,
-            cap = StrokeCap.Round
-        )
     }
 }
 
@@ -174,42 +137,45 @@ private class SnowSprayParticle(
 
 /**
  * Wraps any menu surface (dock, card, tile) so that when a dynamic Snow theme is active,
- * soft snow gradually accumulates along its top edge and can be pushed/swept away by dragging a finger across it.
+ * a soft, pillowy Claude-style snow drift gradually accumulates along its top rounded edge
+ * and can be pushed/swept away by dragging a finger across it.
+ *
+ * Uses matchParentSize() so it NEVER alters the wrapped child's size or alignment.
  */
 @Composable
 fun SnowCapSurface(
     modifier: Modifier = Modifier,
-    horizontalInset: Dp = 10.dp,
-    maxSnowHeight: Dp = 12.dp,
-    topOverlapOffset: Dp = (-6).dp,
+    cornerRadius: Dp = 20.dp,
+    maxSnowHeight: Dp = 15.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isSnow = LocalIsSnowTheme.current
     val c = LocalWordbookColors.current
 
     if (!isSnow) {
-        Box(modifier = modifier, content = content)
+        Box(modifier = modifier, contentAlignment = Alignment.Center, content = content)
         return
     }
 
     val haptic = LocalHapticFeedback.current
-    val columnCount = 26
-    // Organic target silhouette (gentle mounds, tapered edges)
+    val columnCount = 30
+    // Smooth, pillowy target drift profile (full across the top, gently rounded at the ends)
     val targetProfile = remember {
         val seed = Random.nextInt(1000)
         FloatArray(columnCount) { i ->
             val u = i.toFloat() / (columnCount - 1).toFloat()
-            val edgeTaper = sin(u * PI).toFloat().coerceIn(0f, 1f)
-            val mound = 0.65f + 0.35f * sin(u * 3.6f * PI + seed * 0.3f).toFloat()
-            (edgeTaper * mound).coerceIn(0.08f, 1f)
+            // Broad flat-ish plateau with soft rounded shoulders like real settled snow
+            val edgeTaper = sin(u * PI).toFloat().coerceIn(0f, 1f).pow(0.38f)
+            val gentleWave = 0.86f + 0.14f * sin(u * 2.8f * PI + seed * 0.4f).toFloat()
+            (edgeTaper * gentleWave).coerceIn(0.05f, 1f)
         }
     }
-    // Start with a nice visible initial coat (~65%) and build smoothly to 100%
+    // Start with a lush visible coat (~75%) and accumulate smoothly to 100%
     val snowHeights = remember {
-        FloatArray(columnCount) { i -> targetProfile[i] * 0.68f }
+        FloatArray(columnCount) { i -> targetProfile[i] * 0.78f }
     }
     val sprayParticles = remember { ArrayList<SnowSprayParticle>(40) }
-    var canvasWidthPx by remember { mutableStateOf(0f) }
+    var boxWidthPx by remember { mutableStateOf(0f) }
     var frameTick by remember { mutableIntStateOf(0) }
     var lastHapticTime by remember { mutableStateOf(0L) }
 
@@ -219,23 +185,21 @@ fun SnowCapSurface(
             withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    // Gradually accumulate snow back toward targetProfile (~14 seconds to full)
                     var anyChanged = false
                     for (i in 0 until columnCount) {
                         val target = targetProfile[i]
                         if (snowHeights[i] < target) {
-                            snowHeights[i] = (snowHeights[i] + dt * 0.072f * (0.6f + 0.4f * target))
+                            snowHeights[i] = (snowHeights[i] + dt * 0.075f * (0.6f + 0.4f * target))
                                 .coerceAtMost(target)
                             anyChanged = true
                         }
                     }
-                    // Smooth slight neighbor relaxation so drifts always look soft and natural
+                    // Gentle neighbor smoothing so drifts stay pillowy
                     for (i in 1 until columnCount - 1) {
                         val avg = (snowHeights[i - 1] + snowHeights[i] * 2f + snowHeights[i + 1]) * 0.25f
-                        snowHeights[i] += (avg - snowHeights[i]) * (dt * 2.2f).coerceAtMost(0.25f)
+                        snowHeights[i] += (avg - snowHeights[i]) * (dt * 2.4f).coerceAtMost(0.25f)
                     }
 
-                    // Update flung spray particles
                     if (sprayParticles.isNotEmpty()) {
                         anyChanged = true
                         val iter = sprayParticles.iterator()
@@ -243,7 +207,7 @@ fun SnowCapSurface(
                             val p = iter.next()
                             p.x += p.vx * dt
                             p.y += p.vy * dt
-                            p.vy += 460f * dt // gravity
+                            p.vy += 440f * dt
                             p.vx *= 0.96f
                             p.life -= dt * 1.9f
                             if (p.life <= 0f) iter.remove()
@@ -259,23 +223,23 @@ fun SnowCapSurface(
         }
     }
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
         content()
 
-        // Interactive snow cap strip along top edge — horizontal drag sweeps snow off with particle spray!
+        // Overlay matched strictly to parent bounds — never expands wrap-content docks!
         Canvas(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(horizontal = horizontalInset)
-                .offset(y = topOverlapOffset)
-                .height(maxSnowHeight + 14.dp)
-                .onSizeChanged { canvasWidthPx = it.width.toFloat() }
+                .matchParentSize()
+                .onSizeChanged { boxWidthPx = it.width.toFloat() }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures { change, dragAmount ->
-                        if (canvasWidthPx <= 1f) return@detectHorizontalDragGestures
-                        val touchX = change.position.x.coerceIn(0f, canvasWidthPx)
-                        val normX = touchX / canvasWidthPx
+                        if (boxWidthPx <= 1f) return@detectHorizontalDragGestures
+                        // Only sweep when dragging near the top snow drift area
+                        val maxTouchY = maxSnowHeight.toPx() + 26.dp.toPx()
+                        if (change.position.y > maxTouchY) return@detectHorizontalDragGestures
+
+                        val touchX = change.position.x.coerceIn(0f, boxWidthPx)
+                        val normX = touchX / boxWidthPx
                         val centerIdx = (normX * (columnCount - 1)).toInt()
                         val brushRadius = 3
                         val dir = if (dragAmount >= 0f) 1 else -1
@@ -283,13 +247,12 @@ fun SnowCapSurface(
                         var sweptAmount = 0f
                         for (i in (centerIdx - brushRadius).coerceAtLeast(0)..(centerIdx + brushRadius).coerceAtMost(columnCount - 1)) {
                             val dist = abs(i - centerIdx).toFloat() / (brushRadius + 1).toFloat()
-                            val strength = (1f - dist) * (abs(dragAmount) / 14f).coerceIn(0.28f, 1f)
+                            val strength = (1f - dist) * (abs(dragAmount) / 14f).coerceIn(0.30f, 1f)
                             val before = snowHeights[i]
                             val removed = (before * strength * 0.88f).coerceAtMost(before)
                             snowHeights[i] = (before - removed).coerceAtLeast(0f)
                             sweptAmount += removed
 
-                            // Push a tiny fraction forward like real snow plowing
                             val nextIdx = i + dir * 2
                             if (nextIdx in 0 until columnCount && removed > 0.04f) {
                                 snowHeights[nextIdx] = (snowHeights[nextIdx] + removed * 0.14f).coerceAtMost(1.15f)
@@ -303,18 +266,17 @@ fun SnowCapSurface(
                                 lastHapticTime = nowMs
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
-                            // Spawn snow spray particles flying in swipe direction
                             val spawnCount = (sweptAmount * 9f).toInt().coerceIn(2, 7)
-                            val baseSpeed = (dragAmount * 14f).coerceIn(-380f, 380f)
+                            val baseSpeed = (dragAmount * 14f).coerceIn(-360f, 360f)
                             repeat(spawnCount) {
                                 if (sprayParticles.size < 45) {
                                     sprayParticles.add(
                                         SnowSprayParticle(
-                                            x = touchX + Random.nextFloat() * 16f - 8f,
-                                            y = maxSnowHeight.toPx() * 0.7f,
-                                            vx = baseSpeed + (Random.nextFloat() - 0.5f) * 140f,
-                                            vy = -(65f + Random.nextFloat() * 145f),
-                                            radius = 2.2f + Random.nextFloat() * 3.2f,
+                                            x = touchX + Random.nextFloat() * 14f - 7f,
+                                            y = -2f,
+                                            vx = baseSpeed + (Random.nextFloat() - 0.5f) * 130f,
+                                            vy = -(60f + Random.nextFloat() * 130f),
+                                            radius = 2.0f + Random.nextFloat() * 2.8f,
                                             life = 0.75f + Random.nextFloat() * 0.35f
                                         )
                                     )
@@ -329,82 +291,87 @@ fun SnowCapSurface(
             if (tick < 0) return@Canvas
 
             val w = size.width
-            val maxH = maxSnowHeight.toPx()
-            val baseY = maxH + 4.dp.toPx()
+            if (w <= 4f) return@Canvas
 
             var maxCurrent = 0f
             for (v in snowHeights) if (v > maxCurrent) maxCurrent = v
 
             if (maxCurrent > 0.02f) {
-                val stepX = w / (columnCount - 1).toFloat()
-                val path = Path().apply {
-                    moveTo(0f, baseY)
+                val maxH = maxSnowHeight.toPx()
+                val cr = cornerRadius.toPx().coerceAtMost(w * 0.25f)
+                val insetX = (cr * 0.18f).coerceAtLeast(2.dp.toPx())
+                val usableW = (w - insetX * 2f).coerceAtLeast(1f)
+                val stepX = usableW / (columnCount - 1).toFloat()
+
+                // Curved underside that hugs the rounded top corners of the card/dock (Claude-style)
+                fun bottomYAt(x: Float): Float {
+                    val leftDist = x - insetX
+                    val rightDist = (w - insetX) - x
+                    val cornerZone = cr * 0.72f
+                    val drop = when {
+                        leftDist < cornerZone -> {
+                            val t = 1f - (leftDist / cornerZone).coerceIn(0f, 1f)
+                            t * t * (cr * 0.42f)
+                        }
+                        rightDist < cornerZone -> {
+                            val t = 1f - (rightDist / cornerZone).coerceIn(0f, 1f)
+                            t * t * (cr * 0.42f)
+                        }
+                        else -> 0f
+                    }
+                    return 2.5.dp.toPx() + drop
+                }
+
+                val snowPath = Path().apply {
+                    val firstX = insetX
+                    val firstBottomY = bottomYAt(firstX)
+                    moveTo(firstX, firstBottomY)
+
+                    // Smooth pillowy top edge
                     for (i in 0 until columnCount) {
-                        val x = i * stepX
-                        val y = baseY - (snowHeights[i] * maxH)
+                        val x = insetX + i * stepX
+                        val topY = bottomYAt(x) - (snowHeights[i] * maxH) - 1.dp.toPx()
                         if (i == 0) {
-                            lineTo(x, y)
+                            lineTo(x, topY)
                         } else {
-                            val prevX = (i - 1) * stepX
-                            val prevY = baseY - (snowHeights[i - 1] * maxH)
+                            val prevX = insetX + (i - 1) * stepX
+                            val prevTopY = bottomYAt(prevX) - (snowHeights[i - 1] * maxH) - 1.dp.toPx()
                             val midX = (prevX + x) * 0.5f
-                            val midY = (prevY + y) * 0.5f
-                            quadraticTo(prevX, prevY, midX, midY)
+                            val midY = (prevTopY + topY) * 0.5f
+                            quadraticTo(prevX, prevTopY, midX, midY)
                         }
                     }
-                    val lastY = baseY - (snowHeights[columnCount - 1] * maxH)
-                    lineTo(w, lastY)
-                    lineTo(w, baseY + 2.dp.toPx())
-                    // Soft organic dripping underside
+
+                    val lastX = w - insetX
+                    val lastTopY = bottomYAt(lastX) - (snowHeights[columnCount - 1] * maxH) - 1.dp.toPx()
+                    lineTo(lastX, lastTopY)
+
+                    // Follow the rounded top-edge underside back to start
                     for (i in columnCount - 1 downTo 0) {
-                        val x = i * stepX
-                        val drip = if (snowHeights[i] > 0.15f) (snowHeights[i] * 2.8f).dp.toPx() else 0f
-                        lineTo(x, baseY + drip)
+                        val x = insetX + i * stepX
+                        lineTo(x, bottomYAt(x))
                     }
                     close()
                 }
 
-                // Subtle icy blue under-shadow so white snow stands out cleanly on light cards too
-                drawPath(
-                    path = path,
-                    color = if (c.isDark) Color(0xFF7CC4FA).copy(alpha = 0.25f) else Color(0xFF93C5FD).copy(alpha = 0.45f)
-                )
-
-                // Crisp white snow body slightly offset upward
-                val topPath = Path().apply {
-                    moveTo(0f, baseY - 0.8f)
-                    for (i in 0 until columnCount) {
-                        val x = i * stepX
-                        val y = (baseY - (snowHeights[i] * maxH)) - 1.2f
-                        if (i == 0) {
-                            lineTo(x, y)
-                        } else {
-                            val prevX = (i - 1) * stepX
-                            val prevY = (baseY - (snowHeights[i - 1] * maxH)) - 1.2f
-                            val midX = (prevX + x) * 0.5f
-                            val midY = (prevY + y) * 0.5f
-                            quadraticTo(prevX, prevY, midX, midY)
-                        }
-                    }
-                    val lastY = (baseY - (snowHeights[columnCount - 1] * maxH)) - 1.2f
-                    lineTo(w, lastY)
-                    lineTo(w, baseY)
-                    close()
+                // Soft ice-blue shading under the snow on light themes for depth
+                if (!c.isDark) {
+                    drawPath(
+                        path = snowPath,
+                        color = Color(0xFFB3D4F0).copy(alpha = 0.55f)
+                    )
                 }
+
+                // Crisp pillowy snow blanket
                 drawPath(
-                    path = topPath,
-                    color = if (c.isDark) Color(0xFFF1F7FF) else Color(0xFFFFFFFF)
+                    path = snowPath,
+                    color = if (c.isDark) Color(0xFFEAF1F8) else Color(0xFFFFFFFF)
                 )
             }
 
-            // Draw swept snow spray particles
+            // Swept snow spray particles
             for (p in sprayParticles) {
                 val a = p.life.coerceIn(0f, 1f)
-                drawCircle(
-                    color = Color(0xFF93C5FD).copy(alpha = a * 0.40f),
-                    radius = p.radius * 1.45f,
-                    center = Offset(p.x, p.y)
-                )
                 drawCircle(
                     color = Color.White.copy(alpha = a),
                     radius = p.radius,

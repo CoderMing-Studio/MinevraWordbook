@@ -20,9 +20,18 @@ object AppMetadata {
     const val WEBSITE_URL = "https://www.coderming.com/"
     const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
     const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
-    const val CURRENT_VERSION = "1.4.0"
+    const val CURRENT_VERSION = "1.4.1"
 
     val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.4.1",
+            date = "December 2026",
+            highlights = listOf(
+                "Redesigned snow accumulation into lush, pillowy snow drifts that hug rounded card & dock corners (removing flat white lines) with cleaner snowfall.",
+                "Fixed + New Word floating dock alignment when a Snow theme is active.",
+                "Fixed correct/wrong practice sound effects by routing audio through the Media/Game stream so chimes play reliably even when ringtone is muted."
+            )
+        ),
         ChangelogEntry(
             version = "1.4.0",
             date = "December 2026",

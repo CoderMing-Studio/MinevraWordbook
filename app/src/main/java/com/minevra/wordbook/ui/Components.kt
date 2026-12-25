@@ -1136,9 +1136,8 @@ fun FloatingDock(
         modifier = modifier
             .navigationBarsPadding()
             .padding(bottom = 18.dp),
-        horizontalInset = 22.dp,
-        maxSnowHeight = 13.dp,
-        topOverlapOffset = (-7).dp
+        cornerRadius = 29.dp,
+        maxSnowHeight = 14.dp
     ) {
         Row(
             modifier = Modifier

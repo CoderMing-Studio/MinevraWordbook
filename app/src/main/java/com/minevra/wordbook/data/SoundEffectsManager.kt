@@ -65,31 +65,31 @@ object SoundEffectsManager {
     }
 
     private fun buildCorrectPcm(): ShortArray {
-        // Warm ascending major-third chime: E5 (659.25 Hz) -> A5 (880 Hz) -> C#6 (1108.73 Hz)
-        val totalSamples = (SAMPLE_RATE * 0.24).toInt()
+        // Crisp bright ascending chime: E5 (659.25 Hz) -> B5 (987.77 Hz)
+        val totalSamples = (SAMPLE_RATE * 0.28).toInt()
         val buf = DoubleArray(totalSamples)
-        addTone(buf, freqHz = 659.25, startSec = 0.00, durSec = 0.11, gain = 0.30, harmonic = 0.18)
-        addTone(buf, freqHz = 987.77, startSec = 0.065, durSec = 0.17, gain = 0.34, harmonic = 0.22)
+        addTone(buf, freqHz = 659.25, startSec = 0.00, durSec = 0.13, gain = 0.56, harmonic = 0.22)
+        addTone(buf, freqHz = 987.77, startSec = 0.075, durSec = 0.20, gain = 0.62, harmonic = 0.24)
         return toShortPcm(buf)
     }
 
     private fun buildWrongPcm(): ShortArray {
-        // Soft descending low double-pulse: 280 Hz -> 205 Hz
-        val totalSamples = (SAMPLE_RATE * 0.24).toInt()
+        // Clear soft descending double-pulse: 310 Hz -> 220 Hz
+        val totalSamples = (SAMPLE_RATE * 0.28).toInt()
         val buf = DoubleArray(totalSamples)
-        addTone(buf, freqHz = 280.0, startSec = 0.00, durSec = 0.10, gain = 0.30, harmonic = 0.10)
-        addTone(buf, freqHz = 205.0, startSec = 0.085, durSec = 0.15, gain = 0.32, harmonic = 0.12)
+        addTone(buf, freqHz = 310.0, startSec = 0.00, durSec = 0.12, gain = 0.56, harmonic = 0.16)
+        addTone(buf, freqHz = 220.0, startSec = 0.095, durSec = 0.18, gain = 0.58, harmonic = 0.18)
         return toShortPcm(buf)
     }
 
     private fun buildCelebrationPcm(): ShortArray {
         // Bright ascending fanfare arpeggio: C5 -> E5 -> G5 -> C6
-        val totalSamples = (SAMPLE_RATE * 0.56).toInt()
+        val totalSamples = (SAMPLE_RATE * 0.58).toInt()
         val buf = DoubleArray(totalSamples)
-        addTone(buf, freqHz = 523.25, startSec = 0.00, durSec = 0.14, gain = 0.26, harmonic = 0.16)
-        addTone(buf, freqHz = 659.25, startSec = 0.09, durSec = 0.15, gain = 0.28, harmonic = 0.18)
-        addTone(buf, freqHz = 783.99, startSec = 0.18, durSec = 0.16, gain = 0.30, harmonic = 0.20)
-        addTone(buf, freqHz = 1046.50, startSec = 0.27, durSec = 0.28, gain = 0.34, harmonic = 0.24)
+        addTone(buf, freqHz = 523.25, startSec = 0.00, durSec = 0.15, gain = 0.48, harmonic = 0.18)
+        addTone(buf, freqHz = 659.25, startSec = 0.09, durSec = 0.16, gain = 0.52, harmonic = 0.20)
+        addTone(buf, freqHz = 783.99, startSec = 0.18, durSec = 0.17, gain = 0.56, harmonic = 0.22)
+        addTone(buf, freqHz = 1046.50, startSec = 0.27, durSec = 0.30, gain = 0.62, harmonic = 0.24)
         return toShortPcm(buf)
     }
 
@@ -103,7 +103,7 @@ object SoundEffectsManager {
     ) {
         val startIdx = (startSec * SAMPLE_RATE).toInt().coerceAtLeast(0)
         val count = (durSec * SAMPLE_RATE).toInt().coerceAtLeast(1)
-        val attackSamples = (0.008 * SAMPLE_RATE).toInt().coerceAtLeast(1)
+        val attackSamples = (0.006 * SAMPLE_RATE).toInt().coerceAtLeast(1)
         val releaseSamples = (0.025 * SAMPLE_RATE).toInt().coerceAtLeast(1)
 
         for (i in 0 until count) {
@@ -112,7 +112,7 @@ object SoundEffectsManager {
             val t = i.toDouble() / SAMPLE_RATE.toDouble()
             val progress = i.toDouble() / count.toDouble()
             val envAttack = if (i < attackSamples) i.toDouble() / attackSamples.toDouble() else 1.0
-            val envDecay = exp(-4.2 * progress)
+            val envDecay = exp(-3.6 * progress)
             val envRelease = if (i > count - releaseSamples) {
                 (count - i).toDouble() / releaseSamples.toDouble()
             } else {
@@ -127,7 +127,7 @@ object SoundEffectsManager {
 
     private fun toShortPcm(buf: DoubleArray): ShortArray {
         return ShortArray(buf.size) { i ->
-            (buf[i].coerceIn(-0.95, 0.95) * Short.MAX_VALUE).toInt().toShort()
+            (buf[i].coerceIn(-0.96, 0.96) * Short.MAX_VALUE).toInt().toShort()
         }
     }
 
@@ -139,12 +139,14 @@ object SoundEffectsManager {
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(byteSize)
+            ).coerceAtLeast(4096)
 
+            // Route via USAGE_GAME (Media stream) + MODE_STREAM so chimes always play reliably
+            // even when phone ringtone is on silent/vibrate.
             track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setUsage(AudioAttributes.USAGE_GAME)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
@@ -155,16 +157,16 @@ object SoundEffectsManager {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
-                .setBufferSizeInBytes(minBuf)
-                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(maxOf(minBuf, byteSize))
+                .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
-            track.write(pcm, 0, pcm.size)
             track.play()
-            val durationMs = ((pcm.size.toLong() * 1000L) / SAMPLE_RATE) + 35L
+            track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+            val durationMs = ((pcm.size.toLong() * 1000L) / SAMPLE_RATE) + 45L
             Thread.sleep(durationMs)
         } catch (_: Throwable) {
-            // Silently ignore if audio hardware is unavailable or muted
+            // Silently ignore if audio hardware is unavailable
         } finally {
             try {
                 track?.stop()

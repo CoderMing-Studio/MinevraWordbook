@@ -468,9 +468,8 @@ private fun PractiseModeCard(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale),
-        horizontalInset = 18.dp,
-        maxSnowHeight = 11.dp,
-        topOverlapOffset = (-5).dp
+        cornerRadius = 22.dp,
+        maxSnowHeight = 13.dp
     ) {
         Box(
             modifier = Modifier

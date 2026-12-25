@@ -318,9 +318,8 @@ private fun LearnHubScreen(
             // Hero Dashboard Card: Daily XP Goal + Today's SRS Review CTA
             SnowCapSurface(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalInset = 18.dp,
-                maxSnowHeight = 12.dp,
-                topOverlapOffset = (-6).dp
+                cornerRadius = 24.dp,
+                maxSnowHeight = 14.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -570,9 +569,8 @@ private fun BentoLearnTile(
 
     SnowCapSurface(
         modifier = modifier.scale(scale),
-        horizontalInset = 14.dp,
-        maxSnowHeight = 10.dp,
-        topOverlapOffset = (-5).dp
+        cornerRadius = 22.dp,
+        maxSnowHeight = 12.dp
     ) {
         Column(
             modifier = Modifier

@@ -1818,9 +1818,8 @@ private fun SettingsCardGroup(content: @Composable () -> Unit) {
     val c = LocalWordbookColors.current
     SnowCapSurface(
         modifier = Modifier.fillMaxWidth(),
-        horizontalInset = 14.dp,
-        maxSnowHeight = 10.dp,
-        topOverlapOffset = (-5).dp
+        cornerRadius = 18.dp,
+        maxSnowHeight = 12.dp
     ) {
         Column(
             modifier = Modifier
