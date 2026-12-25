@@ -412,6 +412,7 @@ private fun DynamicCardsSession(
     var isExpanded by remember(initialDeck, currentIndex) { mutableStateOf(false) }
     var sessionKnown by remember(initialDeck) { mutableIntStateOf(0) }
     var sessionUnknown by remember(initialDeck) { mutableIntStateOf(0) }
+    var comboCount by remember(initialDeck) { mutableIntStateOf(0) }
     var isSwipingOut by remember(initialDeck) { mutableStateOf(false) }
 
     val offsetX = remember { Animatable(0f) }
@@ -461,9 +462,11 @@ private fun DynamicCardsSession(
             if (isKnown) {
                 onMarkKnown(current.id)
                 sessionKnown++
+                comboCount++
             } else {
                 onMarkUnknown(current.id)
                 sessionUnknown++
+                comboCount = 0
             }
             isExpanded = false
             currentIndex++
@@ -571,6 +574,17 @@ private fun DynamicCardsSession(
                         )
                     )
             )
+        }
+
+        if (comboCount >= 2 && currentEntry != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                FieryComboBadge(comboCount = comboCount)
+            }
         }
 
         if (currentEntry == null) {

@@ -20,9 +20,24 @@ object AppMetadata {
     const val WEBSITE_URL = "https://www.coderming.com/"
     const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
     const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
-    const val CURRENT_VERSION = "1.3.1"
+    const val CURRENT_VERSION = "1.4.0"
 
     val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.4.0",
+            date = "December 2026",
+            highlights = listOf(
+                "Added two dynamic snow themes (Frost Snow & Winter Night) with full-app snowfall, snowflake theme icons, and finger-swipeable snow accumulation on menus and docks.",
+                "Added animated fiery Daily Streak celebration screen (auto-opens when your daily streak extends and accessible anytime from the Learn flame badge) plus live in-session combo streak badges.",
+                "Added pleasant correct/wrong sound effects across all practice modes with a toggle in Settings → Preferences.",
+                "Upgraded session decks to a balanced 1/4 wrong-words & 3/4 new-words mix with a 'From Wrong Words' review badge and dynamic Next Words button.",
+                "Fixed Dynamic Cards expand/collapse stutter for smooth 60fps transitions.",
+                "Added full word-family, inflection, and irregular form duplicate detection across New Word, Bulk Extract, and Vocabulary Lists.",
+                "Added Wordbook format versioning with a one-time interactive Upgrade & Duplicate Merge sheet (fixing recurring inflection banners).",
+                "Added automatic daily Wordbook backups (up to 5 snapshots) with a green/red diff comparison screen before restoring.",
+                "Reorganized Settings: cleaned up Preferences, moved Offline Dictionary & Tags to Data, and added a dedicated Tags management screen."
+            )
+        ),
         ChangelogEntry(
             version = "1.3.1",
             date = "December 2026",

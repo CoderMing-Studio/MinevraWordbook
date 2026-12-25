@@ -55,6 +55,7 @@ object LearnProgressStore {
     private const val KEY_SESSION_SIZE = "learn_session_size_v1"
     private const val KEY_DAILY_LOG = "learn_daily_log_v1"
     private const val KEY_TOTAL_REVIEWS = "learn_total_reviews_v1"
+    private const val KEY_LAST_CELEBRATED_STREAK_DAY = "learn_last_celebrated_streak_day_v1"
 
     private const val DAY_MS = 24L * 60L * 60L * 1000L
 
@@ -174,6 +175,16 @@ object LearnProgressStore {
         isCorrect: Boolean,
         xpDelta: Int = if (isCorrect) 10 else 2
     ): Pair<Set<String>, Set<String>> {
+        val outcome = recordReviewWithOutcome(context, entryId, isCorrect, xpDelta)
+        return outcome.knownIds to outcome.unknownIds
+    }
+
+    fun recordReviewWithOutcome(
+        context: Context,
+        entryId: String,
+        isCorrect: Boolean,
+        xpDelta: Int = if (isCorrect) 10 else 2
+    ): ReviewOutcome {
         val now = System.currentTimeMillis()
         val known = if (isCorrect) loadKnownIds(context) + entryId else loadKnownIds(context) - entryId
         val unknown = if (isCorrect) loadUnknownIds(context) - entryId else loadUnknownIds(context) + entryId
@@ -213,8 +224,13 @@ object LearnProgressStore {
         saveSrsMap(context, srs)
 
         // Update XP, Streak & Daily Activity Log
-        awardActivity(context, xpDelta = xpDelta, reviewDelta = 1, now = now)
-        return known to unknown
+        val (justExtended, streakDays) = awardActivity(context, xpDelta = xpDelta, reviewDelta = 1, now = now)
+        return ReviewOutcome(
+            knownIds = known,
+            unknownIds = unknown,
+            streakJustExtended = justExtended,
+            newStreakDays = streakDays
+        )
     }
 
     fun awardBonusXp(context: Context, bonusXp: Int) {
@@ -222,11 +238,17 @@ object LearnProgressStore {
         awardActivity(context, xpDelta = bonusXp, reviewDelta = 0)
     }
 
-    private fun awardActivity(context: Context, xpDelta: Int, reviewDelta: Int, now: Long = System.currentTimeMillis()) {
+    private fun awardActivity(
+        context: Context,
+        xpDelta: Int,
+        reviewDelta: Int,
+        now: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val today = todayKey(now)
         val yesterday = dayKeyOffset(1).first
         val lastActive = prefs.getString(KEY_LAST_ACTIVE_DAY, null)
+        val lastCelebrated = prefs.getString(KEY_LAST_CELEBRATED_STREAK_DAY, null)
 
         val totalXp = prefs.getInt(KEY_TOTAL_XP, 0) + xpDelta
         val totalReviews = prefs.getInt(KEY_TOTAL_REVIEWS, 0) + reviewDelta
@@ -245,10 +267,14 @@ object LearnProgressStore {
         var streak = prefs.getInt(KEY_STREAK_CURRENT, 0)
         var best = prefs.getInt(KEY_STREAK_BEST, 0)
         var updatedLastActive = lastActive
+        var streakJustExtended = false
         if (newTodayReviews >= 10 && lastActive != today) {
             streak = if (lastActive == yesterday) streak + 1 else 1
             if (streak > best) best = streak
             updatedLastActive = today
+            if (lastCelebrated != today) {
+                streakJustExtended = true
+            }
         }
 
         val editor = prefs.edit()
@@ -260,7 +286,11 @@ object LearnProgressStore {
         if (updatedLastActive != null) {
             editor.putString(KEY_LAST_ACTIVE_DAY, updatedLastActive)
         }
+        if (streakJustExtended) {
+            editor.putString(KEY_LAST_CELEBRATED_STREAK_DAY, today)
+        }
         editor.apply()
+        return streakJustExtended to streak
     }
 
     fun loadStats(context: Context): LearnStatsSnapshot {
@@ -309,6 +339,12 @@ object LearnProgressStore {
 
     fun markUnknown(context: Context, entryId: String): Pair<Set<String>, Set<String>> =
         recordReview(context, entryId, isCorrect = false)
+
+    fun markKnownWithOutcome(context: Context, entryId: String): ReviewOutcome =
+        recordReviewWithOutcome(context, entryId, isCorrect = true)
+
+    fun markUnknownWithOutcome(context: Context, entryId: String): ReviewOutcome =
+        recordReviewWithOutcome(context, entryId, isCorrect = false)
 
     fun clearStatus(context: Context, entryId: String): Pair<Set<String>, Set<String>> {
         val known = loadKnownIds(context) - entryId
@@ -397,5 +433,12 @@ object LearnProgressStore {
 data class BalancedDeckResult(
     val entries: List<WordEntry>,
     val fromWrongIds: Set<String>
+)
+
+data class ReviewOutcome(
+    val knownIds: Set<String>,
+    val unknownIds: Set<String>,
+    val streakJustExtended: Boolean,
+    val newStreakDays: Int
 )
 

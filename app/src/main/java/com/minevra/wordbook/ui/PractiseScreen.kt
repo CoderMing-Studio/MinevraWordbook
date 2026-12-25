@@ -742,6 +742,7 @@ private fun FillingBlanksSession(
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
     var selectedOption by remember(questions, currentIndex) { mutableStateOf<String?>(null) }
     var correctCount by remember(questions) { mutableIntStateOf(0) }
+    var comboCount by remember(questions) { mutableIntStateOf(0) }
 
     val cardScale = remember { Animatable(1f) }
     val shakeX = remember { Animatable(0f) }
@@ -963,8 +964,14 @@ private fun FillingBlanksSession(
                             letterSpacing = 0.6.sp,
                             color = c.inkMuted
                         )
-                        if (q.entry.id in fromWrongIds) {
-                            WrongWordReviewBadge()
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FieryComboBadge(comboCount = comboCount)
+                            if (q.entry.id in fromWrongIds) {
+                                WrongWordReviewBadge()
+                            }
                         }
                     }
 
@@ -1098,9 +1105,11 @@ private fun FillingBlanksSession(
                                         if (option == q.correctAnswer) {
                                             SoundEffectsManager.playCorrect(context)
                                             correctCount++
+                                            comboCount++
                                             onMarkKnown(q.entry.id)
                                         } else {
                                             SoundEffectsManager.playWrong(context)
+                                            comboCount = 0
                                             onMarkUnknown(q.entry.id)
                                         }
                                     }

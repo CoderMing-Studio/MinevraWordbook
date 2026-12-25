@@ -151,6 +151,8 @@ fun WordbookApp(
     var knownWordIds by remember { mutableStateOf(LearnProgressStore.loadKnownIds(context)) }
     var unknownWordIds by remember { mutableStateOf(LearnProgressStore.loadUnknownIds(context)) }
     var learnStats by remember { mutableStateOf(LearnProgressStore.loadStats(context)) }
+    var showFieryStreakScreen by remember { mutableStateOf(false) }
+    var streakJustExtended by remember { mutableStateOf(false) }
     var dismissedUpgradeBanner by remember { mutableStateOf(false) }
     var reminderSettings by remember { mutableStateOf(ReminderScheduler.load(context)) }
     var soundEffectsEnabled by remember { mutableStateOf(SoundEffectsManager.isEnabled(context)) }
@@ -644,20 +646,28 @@ fun WordbookApp(
                     onSpeak = ::speakText,
                     onSpeakWithRate = ::speakTextWithRate,
                     onMarkKnown = { id ->
-                        val (k, u) = LearnProgressStore.markKnown(context, id)
-                        knownWordIds = k
-                        unknownWordIds = u
+                        val outcome = LearnProgressStore.markKnownWithOutcome(context, id)
+                        knownWordIds = outcome.knownIds
+                        unknownWordIds = outcome.unknownIds
                         learnStats = LearnProgressStore.loadStats(context)
                         WidgetPrefs.refreshAllWidgets(context)
                         xpPopupAmount = 10
                         xpPopupNonce++
+                        if (outcome.streakJustExtended) {
+                            streakJustExtended = true
+                            showFieryStreakScreen = true
+                        }
                     },
                     onMarkUnknown = { id ->
-                        val (k, u) = LearnProgressStore.markUnknown(context, id)
-                        knownWordIds = k
-                        unknownWordIds = u
+                        val outcome = LearnProgressStore.markUnknownWithOutcome(context, id)
+                        knownWordIds = outcome.knownIds
+                        unknownWordIds = outcome.unknownIds
                         learnStats = LearnProgressStore.loadStats(context)
                         WidgetPrefs.refreshAllWidgets(context)
+                        if (outcome.streakJustExtended) {
+                            streakJustExtended = true
+                            showFieryStreakScreen = true
+                        }
                     },
                     onClearStatus = { id ->
                         val (k, u) = LearnProgressStore.clearStatus(context, id)
@@ -692,6 +702,11 @@ fun WordbookApp(
                         showEntrySheet = true
                     },
                     onSubScreenChanged = { open -> learnSubScreenOpen = open },
+                    onOpenStreakScreen = {
+                        learnStats = LearnProgressStore.loadStats(context)
+                        streakJustExtended = false
+                        showFieryStreakScreen = true
+                    },
                     pagerProgress = learnPagerProgress,
                     onShowToast = ::showToast
                 )
@@ -1875,6 +1890,14 @@ fun WordbookApp(
                 UpdateChecker.markCurrentVersionSeen(context)
                 showWhatsNew = false
             }
+        )
+
+        // Fiery Daily Streak Celebration & Showcase Screen
+        FieryStreakScreen(
+            visible = showFieryStreakScreen,
+            stats = learnStats,
+            justExtended = streakJustExtended,
+            onDismiss = { showFieryStreakScreen = false }
         )
 
         // First-launch Profile Name & Icon Setup

@@ -242,6 +242,7 @@ private fun CorrectFormsSession(
 
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
     var perfectCount by remember(questions) { mutableIntStateOf(0) }
+    var comboCount by remember(questions) { mutableIntStateOf(0) }
 
     val currentQ = questions.getOrNull(currentIndex)
 
@@ -477,8 +478,14 @@ private fun CorrectFormsSession(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (q.entry.id in fromWrongIds) {
-                                    WrongWordReviewBadge()
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FieryComboBadge(comboCount = comboCount)
+                                    if (q.entry.id in fromWrongIds) {
+                                        WrongWordReviewBadge()
+                                    }
                                 }
                                 Text(
                                     text = "DRAG EACH FORM TO ITS SLOT",
@@ -770,9 +777,11 @@ private fun CorrectFormsSession(
                                     if (allRight) {
                                         SoundEffectsManager.playCorrect(context)
                                         perfectCount++
+                                        comboCount++
                                         onMarkKnown(currentQ.entry.id)
                                     } else {
                                         SoundEffectsManager.playWrong(context)
+                                        comboCount = 0
                                         onMarkUnknown(currentQ.entry.id)
                                     }
                                     checked = true

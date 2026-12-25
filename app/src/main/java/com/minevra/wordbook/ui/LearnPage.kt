@@ -114,6 +114,7 @@ fun LearnPage(
     onAddEntries: (List<WordEntry>, String) -> Unit,
     onManualEditWord: (String) -> Unit,
     onSubScreenChanged: (Boolean) -> Unit,
+    onOpenStreakScreen: () -> Unit = {},
     pagerProgress: Float = 1f,
     onShowToast: (String) -> Unit
 ) {
@@ -165,7 +166,8 @@ fun LearnPage(
                 onOpenPractise = { route = LearnRoute.PRACTISE },
                 onOpenWordList = { route = LearnRoute.WORD_LIST },
                 onOpenKnownUnknown = { route = LearnRoute.KNOWN_UNKNOWN },
-                onOpenStats = { route = LearnRoute.STATS }
+                onOpenStats = { route = LearnRoute.STATS },
+                onOpenStreak = onOpenStreakScreen
             )
 
             LearnRoute.SRS_REVIEW -> DynamicCardsScreen(
@@ -236,7 +238,8 @@ private fun LearnHubScreen(
     onOpenPractise: () -> Unit,
     onOpenWordList: () -> Unit,
     onOpenKnownUnknown: () -> Unit,
-    onOpenStats: () -> Unit
+    onOpenStats: () -> Unit,
+    onOpenStreak: () -> Unit = {}
 ) {
     val c = LocalWordbookColors.current
     val haptic = LocalHapticFeedback.current
@@ -301,7 +304,7 @@ private fun LearnHubScreen(
                         icon = Icons.Rounded.LocalFireDepartment,
                         text = "${stats.currentStreak}d",
                         tint = Color(0xFFFF7B00),
-                        onClick = onOpenStats
+                        onClick = onOpenStreak
                     )
                     StatBadgePill(
                         icon = Icons.Rounded.Bolt,

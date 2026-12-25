@@ -228,6 +228,7 @@ private fun ListeningSessionScreen(
 
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
     var score by remember(questions) { mutableIntStateOf(0) }
+    var comboCount by remember(questions) { mutableIntStateOf(0) }
     var speechRate by remember { mutableStateOf(0.95f) }
     var typedInput by remember(questions, currentIndex) { mutableStateOf("") }
     var pickedOption by remember(questions, currentIndex) { mutableStateOf<String?>(null) }
@@ -346,8 +347,14 @@ private fun ListeningSessionScreen(
                     color = c.inkMuted
                 )
 
-                if (currentQ.entry.id in fromWrongIds) {
-                    WrongWordReviewBadge()
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FieryComboBadge(comboCount = comboCount)
+                    if (currentQ.entry.id in fromWrongIds) {
+                        WrongWordReviewBadge()
+                    }
                 }
 
                 // Clear Audio Replay Card + Speed Selector
@@ -484,9 +491,11 @@ private fun ListeningSessionScreen(
                                         if (ok) {
                                             SoundEffectsManager.playCorrect(context)
                                             score++
+                                            comboCount++
                                             onMarkKnown(currentQ.entry.id)
                                         } else {
                                             SoundEffectsManager.playWrong(context)
+                                            comboCount = 0
                                             onMarkUnknown(currentQ.entry.id)
                                         }
                                     }
@@ -520,9 +529,11 @@ private fun ListeningSessionScreen(
                         if (ok) {
                             SoundEffectsManager.playCorrect(context)
                             score++
+                            comboCount++
                             onMarkKnown(currentQ.entry.id)
                         } else {
                             SoundEffectsManager.playWrong(context)
+                            comboCount = 0
                             onMarkUnknown(currentQ.entry.id)
                         }
                     }
@@ -644,6 +655,7 @@ private fun SpellingSessionScreen(
 
     var currentIndex by remember(words) { mutableIntStateOf(0) }
     var score by remember(words) { mutableIntStateOf(0) }
+    var comboCount by remember(words) { mutableIntStateOf(0) }
     var typedInput by remember(words, currentIndex) { mutableStateOf("") }
     var checked by remember(words, currentIndex) { mutableStateOf(false) }
     var isCorrect by remember(words, currentIndex) { mutableStateOf(false) }
@@ -784,8 +796,14 @@ private fun SpellingSessionScreen(
                     }
                 }
 
-                if (currentWord.id in fromWrongIds) {
-                    WrongWordReviewBadge()
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FieryComboBadge(comboCount = comboCount)
+                    if (currentWord.id in fromWrongIds) {
+                        WrongWordReviewBadge()
+                    }
                 }
 
                 // Meaning Card
@@ -868,9 +886,11 @@ private fun SpellingSessionScreen(
                         if (ok) {
                             SoundEffectsManager.playCorrect(context)
                             score++
+                            comboCount++
                             onMarkKnown(currentWord.id)
                         } else {
                             SoundEffectsManager.playWrong(context)
+                            comboCount = 0
                             onMarkUnknown(currentWord.id)
                         }
                     }
