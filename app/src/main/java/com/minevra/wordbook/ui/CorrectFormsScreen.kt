@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordEntry
 import kotlin.math.roundToInt
@@ -145,6 +146,7 @@ private fun buildCorrectFormsQuestion(entry: WordEntry): CorrectFormsQuestion? {
 fun CorrectFormsFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
+    knownIds: Set<String> = emptySet(),
     unknownIds: Set<String>,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit = {},
@@ -158,7 +160,11 @@ fun CorrectFormsFlow(
     }
 
     var activeTitle by remember { mutableStateOf<String?>(null) }
+    var activePool by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
     var activeQuestions by remember { mutableStateOf<List<CorrectFormsQuestion>>(emptyList()) }
+    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isUnknownOnly by remember { mutableStateOf(false) }
 
     if (activeTitle == null) {
         DeckPoolPickerScreen(
@@ -168,12 +174,21 @@ fun CorrectFormsFlow(
             tags = tags,
             unknownIds = unknownIds,
             onSelectDeck = { title, selectedEntries ->
-                val allBuilt = selectedEntries
-                    .shuffled()
-                    .mapNotNull { buildCorrectFormsQuestion(it) }
-                val built = if (sessionSize <= 0) allBuilt else allBuilt.take(sessionSize)
+                val unknownOnly = title == "Unknown Words"
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = selectedEntries,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    isUnknownOnlyPool = unknownOnly
+                )
+                val built = result.entries.mapNotNull { buildCorrectFormsQuestion(it) }
                 activeTitle = title
+                activePool = selectedEntries
+                isUnknownOnly = unknownOnly
                 activeQuestions = built
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = built.map { it.entry.id }.toSet()
             },
             onBack = onBack
         )
@@ -181,17 +196,29 @@ fun CorrectFormsFlow(
         CorrectFormsSession(
             deckTitle = activeTitle.orEmpty(),
             questions = activeQuestions,
+            fromWrongIds = activeFromWrongIds,
             onSpeak = onSpeak,
             onMarkKnown = onMarkKnown,
             onMarkUnknown = onMarkUnknown,
             onRestart = {
-                activeQuestions = activeQuestions.map { q ->
-                    q.copy(chips = q.chips.shuffled())
-                }.shuffled()
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = activePool,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    excludeIds = lastBatchIds,
+                    isUnknownOnlyPool = isUnknownOnly
+                )
+                val built = result.entries.mapNotNull { buildCorrectFormsQuestion(it) }
+                activeQuestions = built
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = built.map { it.entry.id }.toSet()
             },
             onBackToPicker = {
                 activeTitle = null
                 activeQuestions = emptyList()
+                activeFromWrongIds = emptySet()
+                lastBatchIds = emptySet()
             }
         )
     }
@@ -202,6 +229,7 @@ fun CorrectFormsFlow(
 private fun CorrectFormsSession(
     deckTitle: String,
     questions: List<CorrectFormsQuestion>,
+    fromWrongIds: Set<String>,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
@@ -209,6 +237,7 @@ private fun CorrectFormsSession(
     onBackToPicker: () -> Unit
 ) {
     val c = LocalWordbookColors.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
@@ -447,7 +476,10 @@ private fun CorrectFormsSession(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (q.entry.id in fromWrongIds) {
+                                    WrongWordReviewBadge()
+                                }
                                 Text(
                                     text = "DRAG EACH FORM TO ITS SLOT",
                                     fontFamily = FontFamily.Monospace,
@@ -456,7 +488,6 @@ private fun CorrectFormsSession(
                                     color = c.inkMuted
                                 )
                                 if (q.entry.primaryMeaning.isNotBlank()) {
-                                    Spacer(Modifier.height(4.dp))
                                     Text(
                                         text = q.entry.primaryMeaning,
                                         fontSize = 14.sp,
@@ -737,9 +768,11 @@ private fun CorrectFormsSession(
                                     }
                                     lastCheckAllCorrect = allRight
                                     if (allRight) {
+                                        SoundEffectsManager.playCorrect(context)
                                         perfectCount++
                                         onMarkKnown(currentQ.entry.id)
                                     } else {
+                                        SoundEffectsManager.playWrong(context)
                                         onMarkUnknown(currentQ.entry.id)
                                     }
                                     checked = true

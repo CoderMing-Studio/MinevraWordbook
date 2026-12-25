@@ -97,6 +97,7 @@ import com.minevra.wordbook.widget.WidgetPrefs
 import com.minevra.wordbook.data.WordEntry
 import com.minevra.wordbook.data.LearnProgressStore
 import com.minevra.wordbook.data.ReminderScheduler
+import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TrashedEntry
 import com.minevra.wordbook.data.WordbookStorage
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +144,7 @@ fun WordbookApp(
     var learnStats by remember { mutableStateOf(LearnProgressStore.loadStats(context)) }
     var dismissedUpgradeBanner by remember { mutableStateOf(false) }
     var reminderSettings by remember { mutableStateOf(ReminderScheduler.load(context)) }
+    var soundEffectsEnabled by remember { mutableStateOf(SoundEffectsManager.isEnabled(context)) }
     var activeTagId by remember { mutableStateOf("all") }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -1503,6 +1505,13 @@ fun WordbookApp(
                 learnStats = LearnProgressStore.loadStats(context)
                 WidgetPrefs.refreshAllWidgets(context)
                 showToast("Daily goal: $goal XP")
+            },
+            soundEffectsEnabled = soundEffectsEnabled,
+            onToggleSoundEffects = { enabled ->
+                soundEffectsEnabled = enabled
+                SoundEffectsManager.setEnabled(context, enabled)
+                if (enabled) SoundEffectsManager.playCorrect(context)
+                showToast(if (enabled) "Sound effects enabled" else "Sound effects muted")
             },
             reminderSettings = reminderSettings,
             onUpdateReminder = { next ->

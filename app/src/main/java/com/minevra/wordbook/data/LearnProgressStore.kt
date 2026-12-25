@@ -324,4 +324,78 @@ object LearnProgressStore {
             .putStringSet(KEY_UNKNOWN_IDS, unknown)
             .apply()
     }
+
+    /**
+     * Builds a balanced session deck:
+     * - Up to 1/4 from previously wrong/unknown words
+     * - Remaining 3/4 from unseen words first, then known words (only falling back to more wrong words if needed)
+     * - Avoids immediately repeating words from [excludeIds] whenever fresh words are available
+     * - Returns both the shuffled session list and the set of IDs drawn from the wrong-words pool
+     */
+    fun buildBalancedDeck(
+        pool: List<WordEntry>,
+        knownIds: Set<String>,
+        unknownIds: Set<String>,
+        maxCount: Int,
+        excludeIds: Set<String> = emptySet(),
+        isUnknownOnlyPool: Boolean = false
+    ): BalancedDeckResult {
+        if (pool.isEmpty()) return BalancedDeckResult(emptyList(), emptySet())
+        val limit = if (maxCount <= 0) pool.size else minOf(maxCount, pool.size)
+
+        fun pickFreshFirst(source: List<WordEntry>, count: Int): List<WordEntry> {
+            if (count <= 0 || source.isEmpty()) return emptyList()
+            val fresh = source.filter { it.id !in excludeIds }.shuffled()
+            if (fresh.size >= count) return fresh.take(count)
+            val recent = source.filter { it.id in excludeIds }.shuffled()
+            return (fresh + recent).take(count)
+        }
+
+        if (isUnknownOnlyPool) {
+            val picked = pickFreshFirst(pool, limit)
+            return BalancedDeckResult(
+                entries = picked,
+                fromWrongIds = picked.map { it.id }.toSet()
+            )
+        }
+
+        val wrongPool = pool.filter { it.id in unknownIds }
+        val unseenPool = pool.filter { it.id !in unknownIds && it.id !in knownIds }
+        val knownPool = pool.filter { it.id in knownIds }
+
+        val wrongQuota = when {
+            limit >= 4 -> limit / 4
+            limit >= 2 -> 1
+            else -> 0
+        }
+
+        val pickedWrong = pickFreshFirst(wrongPool, wrongQuota)
+        val pickedIds = pickedWrong.mapTo(HashSet()) { it.id }
+
+        val needAfterWrong = (limit - pickedWrong.size).coerceAtLeast(0)
+        val pickedUnseen = pickFreshFirst(unseenPool, needAfterWrong)
+        pickedUnseen.forEach { pickedIds.add(it.id) }
+
+        val needAfterUnseen = (limit - pickedIds.size).coerceAtLeast(0)
+        val pickedKnown = pickFreshFirst(knownPool, needAfterUnseen)
+        pickedKnown.forEach { pickedIds.add(it.id) }
+
+        val needFinal = (limit - pickedIds.size).coerceAtLeast(0)
+        val remainingWrong = wrongPool.filter { it.id !in pickedIds }
+        val extraWrong = pickFreshFirst(remainingWrong, needFinal)
+
+        val wrongChosenIds = (pickedWrong + extraWrong).mapTo(HashSet()) { it.id }
+        val combined = (pickedWrong + extraWrong + pickedUnseen + pickedKnown).shuffled()
+
+        return BalancedDeckResult(
+            entries = combined,
+            fromWrongIds = wrongChosenIds
+        )
+    }
 }
+
+data class BalancedDeckResult(
+    val entries: List<WordEntry>,
+    val fromWrongIds: Set<String>
+)
+

@@ -1,20 +1,16 @@
 package com.minevra.wordbook.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -45,6 +42,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Refresh
@@ -81,31 +79,38 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordEntry
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private const val MAX_DYNAMIC_SESSION_WORDS = 20
-
-/**
- * Prioritizes up to 20 words:
- * 1) Unknown words first
- * 2) Unseen words (neither known nor unknown)
- * 3) Known words only if needed to fill up to 20
- */
-private fun buildPrioritizedDeck(
-    pool: List<WordEntry>,
-    knownIds: Set<String>,
-    unknownIds: Set<String>,
-    maxCount: Int = MAX_DYNAMIC_SESSION_WORDS
-): List<WordEntry> {
-    val unknown = pool.filter { it.id in unknownIds }.shuffled()
-    val unseen = pool.filter { it.id !in unknownIds && it.id !in knownIds }.shuffled()
-    val known = pool.filter { it.id in knownIds }.shuffled()
-    val ordered = unknown + unseen + known
-    return if (maxCount <= 0) ordered else ordered.take(maxCount)
+@Composable
+internal fun WrongWordReviewBadge(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color(0xFFE05A47).copy(alpha = 0.14f))
+            .border(1.dp, Color(0xFFE05A47).copy(alpha = 0.35f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.History,
+            contentDescription = null,
+            tint = Color(0xFFE05A47),
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = "From Wrong Words",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFFE05A47)
+        )
+    }
 }
 
 @Composable
@@ -123,19 +128,33 @@ fun DynamicCardsScreen(
     val sessionSize = remember { LearnProgressStore.loadSessionSize(context) }
     var selectedPool by remember { mutableStateOf<List<WordEntry>?>(null) }
     var activeDeck by remember { mutableStateOf<List<WordEntry>?>(null) }
+    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var activeDeckTitle by remember { mutableStateOf("") }
+    var isUnknownOnly by remember { mutableStateOf(false) }
 
     if (activeDeck == null) {
         DeckPoolPickerScreen(
             title = "Dynamic Cards",
-            subtitle = if (sessionSize <= 0) "All words · Unknown & unseen prioritized" else "Up to $sessionSize words · Unknown & unseen prioritized",
+            subtitle = if (sessionSize <= 0) "All words · Balanced mix" else "Up to $sessionSize words · 25% wrong, 75% new",
             entries = entries,
             tags = tags,
             unknownIds = unknownIds,
             onSelectDeck = { title, list ->
+                val unknownOnly = title == "Unknown Words"
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = list,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    isUnknownOnlyPool = unknownOnly
+                )
                 selectedPool = list
+                isUnknownOnly = unknownOnly
                 activeDeckTitle = title
-                activeDeck = buildPrioritizedDeck(list, knownIds, unknownIds, sessionSize)
+                activeDeck = result.entries
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = result.entries.map { it.id }.toSet()
             },
             onBack = onBack
         )
@@ -143,16 +162,30 @@ fun DynamicCardsScreen(
         DynamicCardsSession(
             deckTitle = activeDeckTitle,
             initialDeck = activeDeck.orEmpty(),
+            fromWrongIds = activeFromWrongIds,
+            sessionSize = sessionSize,
             onSpeak = onSpeak,
             onMarkKnown = onMarkKnown,
             onMarkUnknown = onMarkUnknown,
             onRestart = {
                 val basePool = selectedPool ?: activeDeck.orEmpty()
-                activeDeck = buildPrioritizedDeck(basePool, knownIds, unknownIds, sessionSize)
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = basePool,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    excludeIds = lastBatchIds,
+                    isUnknownOnlyPool = isUnknownOnly
+                )
+                activeDeck = result.entries
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = result.entries.map { it.id }.toSet()
             },
             onBackToPicker = {
                 activeDeck = null
                 selectedPool = null
+                activeFromWrongIds = emptySet()
+                lastBatchIds = emptySet()
             }
         )
     }
@@ -362,6 +395,8 @@ private fun PoolOptionCard(
 private fun DynamicCardsSession(
     deckTitle: String,
     initialDeck: List<WordEntry>,
+    fromWrongIds: Set<String>,
+    sessionSize: Int,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
@@ -369,6 +404,7 @@ private fun DynamicCardsSession(
     onBackToPicker: () -> Unit
 ) {
     val c = LocalWordbookColors.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
@@ -418,6 +454,7 @@ private fun DynamicCardsSession(
         if (isSwipingOut) return
         val current = initialDeck.getOrNull(currentIndex) ?: return
         isSwipingOut = true
+        if (isKnown) SoundEffectsManager.playCorrect(context) else SoundEffectsManager.playWrong(context)
         scope.launch {
             val targetX = if (isKnown) 1150f else -1150f
             offsetX.animateTo(targetX, animationSpec = tween(210))
@@ -583,7 +620,7 @@ private fun DynamicCardsSession(
                     )
                     Spacer(Modifier.height(6.dp))
                     PrimaryPillButton(
-                        text = "Next 20 Words",
+                        text = if (sessionSize <= 0) "Next Words" else "Next $sessionSize Words",
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onRestart()
@@ -601,6 +638,7 @@ private fun DynamicCardsSession(
         } else {
             val dragRatio = (offsetX.value / swipeThreshold).coerceIn(-1f, 1f)
             val dragAbs = abs(dragRatio)
+            val isFromWrong = currentEntry.id in fromWrongIds
 
             Box(
                 modifier = Modifier
@@ -641,19 +679,13 @@ private fun DynamicCardsSession(
                     }
                 }
 
-                // Active Swipeable Card with smooth entrance animation
+                // Active Swipeable Card with smooth GPU-backed motion and zero-stutter size animation
                 val cardBorderColor = when {
                     dragRatio > 0.16f -> Color(0xFF2E9E44).copy(alpha = dragAbs)
                     dragRatio < -0.16f -> Color(0xFFE05A47).copy(alpha = dragAbs)
                     else -> c.border
                 }
                 val cardInteraction = remember(currentEntry.id) { MutableInteractionSource() }
-                val isCardPressed by cardInteraction.collectIsPressedAsState()
-                val pressScale by animateFloatAsState(
-                    targetValue = if (isCardPressed && dragAbs < 0.08f) 1.022f else 1f,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
-                    label = "cardPressScale"
-                )
 
                 Column(
                     modifier = Modifier
@@ -665,10 +697,13 @@ private fun DynamicCardsSession(
                             )
                         }
                         .graphicsLayer {
-                            scaleX = enterScale.value * pressScale
-                            scaleY = enterScale.value * pressScale
+                            scaleX = enterScale.value
+                            scaleY = enterScale.value
                             alpha = enterAlpha.value
                             rotationZ = (offsetX.value / 28f).coerceIn(-14f, 14f)
+                            shadowElevation = if (c.isDark) 18f else 14f
+                            shape = RoundedCornerShape(26.dp)
+                            clip = true
                         }
                         .pointerInput(currentEntry.id) {
                             detectDragGestures(
@@ -713,8 +748,6 @@ private fun DynamicCardsSession(
                                 }
                             )
                         }
-                        .ambientGlow(c.glowPrimary, cornerRadius = 26.dp, blurRadius = 20.dp, offsetY = 4.dp)
-                        .clip(RoundedCornerShape(26.dp))
                         .background(c.bgElevated)
                         .border(2.dp, cardBorderColor, RoundedCornerShape(26.dp))
                         .clickable(
@@ -726,10 +759,15 @@ private fun DynamicCardsSession(
                                 isExpanded = !isExpanded
                             }
                         }
-                        .padding(22.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = 420f
+                            )
+                        )
+                        .padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -778,7 +816,11 @@ private fun DynamicCardsSession(
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    if (isFromWrong) {
+                        WrongWordReviewBadge()
+                    } else {
+                        Spacer(Modifier.height(4.dp))
+                    }
 
                     Text(
                         text = currentEntry.displayHeadword,
@@ -792,7 +834,7 @@ private fun DynamicCardsSession(
                     if (!isExpanded) {
                         Row(
                             modifier = Modifier
-                                .padding(top = 8.dp)
+                                .padding(top = 6.dp, bottom = 6.dp)
                                 .clip(CircleShape)
                                 .background(c.bgSoft)
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -811,19 +853,13 @@ private fun DynamicCardsSession(
                                 color = c.inkMuted
                             )
                         }
-                    }
-
-                    AnimatedVisibility(
-                        visible = isExpanded,
-                        enter = fadeIn(tween(180)) + expandVertically(
-                            spring(dampingRatio = 0.85f, stiffness = 460f)
-                        ),
-                        exit = fadeOut(tween(110))
-                    ) {
+                    } else {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 8.dp),
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = 6.dp, bottom = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             HorizontalDivider(thickness = 1.dp, color = c.border)
@@ -912,8 +948,6 @@ private fun DynamicCardsSession(
                             }
                         }
                     }
-
-                    Spacer(Modifier.height(10.dp))
                 }
             }
 

@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordData
 import com.minevra.wordbook.data.WordEntry
@@ -156,6 +157,7 @@ fun PractiseScreen(
             PractiseRoute.FILLING_BLANKS -> FillingBlanksFlow(
                 allEntries = entries,
                 tags = tags,
+                knownIds = knownIds,
                 unknownIds = unknownIds,
                 onSpeak = onSpeak,
                 onMarkKnown = onMarkKnown,
@@ -166,6 +168,7 @@ fun PractiseScreen(
             PractiseRoute.CORRECT_FORMS -> CorrectFormsFlow(
                 allEntries = entries,
                 tags = tags,
+                knownIds = knownIds,
                 unknownIds = unknownIds,
                 onSpeak = onSpeak,
                 onMarkKnown = onMarkKnown,
@@ -176,6 +179,7 @@ fun PractiseScreen(
             PractiseRoute.LISTENING -> ListeningPracticeFlow(
                 allEntries = entries,
                 tags = tags,
+                knownIds = knownIds,
                 unknownIds = unknownIds,
                 onSpeakWithRate = onSpeakWithRate,
                 onMarkKnown = onMarkKnown,
@@ -186,6 +190,7 @@ fun PractiseScreen(
             PractiseRoute.SPELLING -> SpellingPracticeFlow(
                 allEntries = entries,
                 tags = tags,
+                knownIds = knownIds,
                 unknownIds = unknownIds,
                 onSpeak = onSpeak,
                 onMarkKnown = onMarkKnown,
@@ -633,6 +638,7 @@ private fun buildFillBlankQuestion(
 private fun FillingBlanksFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
+    knownIds: Set<String> = emptySet(),
     unknownIds: Set<String>,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
@@ -646,7 +652,11 @@ private fun FillingBlanksFlow(
     }
 
     var activeTitle by remember { mutableStateOf<String?>(null) }
+    var activePool by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
     var activeQuestions by remember { mutableStateOf<List<FillBlankQuestion>>(emptyList()) }
+    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isUnknownOnly by remember { mutableStateOf(false) }
 
     if (activeTitle == null) {
         DeckPoolPickerScreen(
@@ -656,12 +666,21 @@ private fun FillingBlanksFlow(
             tags = tags,
             unknownIds = unknownIds,
             onSelectDeck = { title, selectedEntries ->
-                val allBuilt = selectedEntries
-                    .shuffled()
-                    .mapNotNull { buildFillBlankQuestion(it, allEntries) }
-                val built = if (sessionSize <= 0) allBuilt else allBuilt.take(sessionSize)
+                val unknownOnly = title == "Unknown Words"
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = selectedEntries,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    isUnknownOnlyPool = unknownOnly
+                )
+                val built = result.entries.mapNotNull { buildFillBlankQuestion(it, allEntries) }
                 activeTitle = title
+                activePool = selectedEntries
+                isUnknownOnly = unknownOnly
                 activeQuestions = built
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = built.map { it.entry.id }.toSet()
             },
             onBack = onBack
         )
@@ -669,13 +688,29 @@ private fun FillingBlanksFlow(
         FillingBlanksSession(
             deckTitle = activeTitle.orEmpty(),
             questions = activeQuestions,
+            fromWrongIds = activeFromWrongIds,
             onSpeak = onSpeak,
             onMarkKnown = onMarkKnown,
             onMarkUnknown = onMarkUnknown,
-            onRestart = { activeQuestions = activeQuestions.shuffled() },
+            onRestart = {
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = activePool,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    excludeIds = lastBatchIds,
+                    isUnknownOnlyPool = isUnknownOnly
+                )
+                val built = result.entries.mapNotNull { buildFillBlankQuestion(it, allEntries) }
+                activeQuestions = built
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = built.map { it.entry.id }.toSet()
+            },
             onBackToPicker = {
                 activeTitle = null
                 activeQuestions = emptyList()
+                activeFromWrongIds = emptySet()
+                lastBatchIds = emptySet()
             }
         )
     }
@@ -685,6 +720,7 @@ private fun FillingBlanksFlow(
 private fun FillingBlanksSession(
     deckTitle: String,
     questions: List<FillBlankQuestion>,
+    fromWrongIds: Set<String>,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
@@ -692,6 +728,7 @@ private fun FillingBlanksSession(
     onBackToPicker: () -> Unit
 ) {
     val c = LocalWordbookColors.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
@@ -906,13 +943,22 @@ private fun FillingBlanksSession(
                         .padding(horizontal = 20.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    Text(
-                        text = "COMPLETE THE SENTENCE",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.6.sp,
-                        color = c.inkMuted
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "COMPLETE THE SENTENCE",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.6.sp,
+                            color = c.inkMuted
+                        )
+                        if (q.entry.id in fromWrongIds) {
+                            WrongWordReviewBadge()
+                        }
+                    }
 
                     val sentenceBorder by animateColorAsState(
                         targetValue = when {
@@ -1042,9 +1088,11 @@ private fun FillingBlanksSession(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         selectedOption = option
                                         if (option == q.correctAnswer) {
+                                            SoundEffectsManager.playCorrect(context)
                                             correctCount++
                                             onMarkKnown(q.entry.id)
                                         } else {
+                                            SoundEffectsManager.playWrong(context)
                                             onMarkUnknown(q.entry.id)
                                         }
                                     }

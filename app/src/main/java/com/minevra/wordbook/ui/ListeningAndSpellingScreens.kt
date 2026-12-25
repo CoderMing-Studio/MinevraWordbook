@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordData
 import com.minevra.wordbook.data.WordEntry
@@ -118,12 +119,10 @@ private fun pickSimilarDistractors(
 
 private fun buildListeningQuestions(
     selected: List<WordEntry>,
-    allEntries: List<WordEntry>,
-    sessionSize: Int
+    allEntries: List<WordEntry>
 ): List<ListeningQuestion> {
-    val limited = if (sessionSize <= 0) selected.shuffled() else selected.shuffled().take(sessionSize)
     val pool = allEntries.map { it.displayHeadword.trim() }.filter { it.isNotEmpty() }.distinct()
-    return limited.mapIndexed { idx, entry ->
+    return selected.mapIndexed { idx, entry ->
         val correct = entry.displayHeadword.trim()
         val isTyping = idx % 2 == 1
         val distractors = pickSimilarDistractors(correct, pool)
@@ -139,6 +138,7 @@ private fun buildListeningQuestions(
 fun ListeningPracticeFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
+    knownIds: Set<String> = emptySet(),
     unknownIds: Set<String>,
     onSpeakWithRate: (String, Float) -> Unit,
     onMarkKnown: (String) -> Unit,
@@ -151,6 +151,9 @@ fun ListeningPracticeFlow(
     var activeTitle by remember { mutableStateOf<String?>(null) }
     var activePool by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
     var activeQuestions by remember { mutableStateOf<List<ListeningQuestion>>(emptyList()) }
+    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isUnknownOnly by remember { mutableStateOf(false) }
 
     if (activeTitle == null) {
         DeckPoolPickerScreen(
@@ -160,9 +163,20 @@ fun ListeningPracticeFlow(
             tags = tags,
             unknownIds = unknownIds,
             onSelectDeck = { title, list ->
+                val unknownOnly = title == "Unknown Words"
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = list,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    isUnknownOnlyPool = unknownOnly
+                )
                 activeTitle = title
                 activePool = list
-                activeQuestions = buildListeningQuestions(list, allEntries, sessionSize)
+                isUnknownOnly = unknownOnly
+                activeQuestions = buildListeningQuestions(result.entries, allEntries)
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = result.entries.map { it.id }.toSet()
             },
             onBack = onBack
         )
@@ -170,15 +184,28 @@ fun ListeningPracticeFlow(
         ListeningSessionScreen(
             deckTitle = activeTitle.orEmpty(),
             questions = activeQuestions,
+            fromWrongIds = activeFromWrongIds,
             onSpeakWithRate = onSpeakWithRate,
             onMarkKnown = onMarkKnown,
             onMarkUnknown = onMarkUnknown,
             onRestart = {
-                activeQuestions = buildListeningQuestions(activePool, allEntries, sessionSize)
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = activePool,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    excludeIds = lastBatchIds,
+                    isUnknownOnlyPool = isUnknownOnly
+                )
+                activeQuestions = buildListeningQuestions(result.entries, allEntries)
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = result.entries.map { it.id }.toSet()
             },
             onBackToPicker = {
                 activeTitle = null
                 activeQuestions = emptyList()
+                activeFromWrongIds = emptySet()
+                lastBatchIds = emptySet()
             }
         )
     }
@@ -188,6 +215,7 @@ fun ListeningPracticeFlow(
 private fun ListeningSessionScreen(
     deckTitle: String,
     questions: List<ListeningQuestion>,
+    fromWrongIds: Set<String>,
     onSpeakWithRate: (String, Float) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
@@ -195,6 +223,7 @@ private fun ListeningSessionScreen(
     onBackToPicker: () -> Unit
 ) {
     val c = LocalWordbookColors.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
@@ -316,6 +345,10 @@ private fun ListeningSessionScreen(
                     letterSpacing = 0.6.sp,
                     color = c.inkMuted
                 )
+
+                if (currentQ.entry.id in fromWrongIds) {
+                    WrongWordReviewBadge()
+                }
 
                 // Clear Audio Replay Card + Speed Selector
                 Column(
@@ -449,9 +482,11 @@ private fun ListeningSessionScreen(
                                         isCorrect = ok
                                         checked = true
                                         if (ok) {
+                                            SoundEffectsManager.playCorrect(context)
                                             score++
                                             onMarkKnown(currentQ.entry.id)
                                         } else {
+                                            SoundEffectsManager.playWrong(context)
                                             onMarkUnknown(currentQ.entry.id)
                                         }
                                     }
@@ -483,9 +518,11 @@ private fun ListeningSessionScreen(
                         isCorrect = ok
                         checked = true
                         if (ok) {
+                            SoundEffectsManager.playCorrect(context)
                             score++
                             onMarkKnown(currentQ.entry.id)
                         } else {
+                            SoundEffectsManager.playWrong(context)
                             onMarkUnknown(currentQ.entry.id)
                         }
                     }
@@ -516,6 +553,7 @@ private fun ListeningSessionScreen(
 fun SpellingPracticeFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
+    knownIds: Set<String> = emptySet(),
     unknownIds: Set<String>,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
@@ -529,6 +567,9 @@ fun SpellingPracticeFlow(
     var activeTitle by remember { mutableStateOf<String?>(null) }
     var activePool by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
     var activeWords by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
+    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isUnknownOnly by remember { mutableStateOf(false) }
 
     if (activeTitle == null) {
         DeckPoolPickerScreen(
@@ -538,9 +579,20 @@ fun SpellingPracticeFlow(
             tags = tags,
             unknownIds = unknownIds,
             onSelectDeck = { title, list ->
+                val unknownOnly = title == "Unknown Words"
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = list,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    isUnknownOnlyPool = unknownOnly
+                )
                 activeTitle = title
                 activePool = list
-                activeWords = if (sessionSize <= 0) list.shuffled() else list.shuffled().take(sessionSize)
+                isUnknownOnly = unknownOnly
+                activeWords = result.entries
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = result.entries.map { it.id }.toSet()
             },
             onBack = onBack
         )
@@ -548,15 +600,28 @@ fun SpellingPracticeFlow(
         SpellingSessionScreen(
             deckTitle = activeTitle.orEmpty(),
             words = activeWords,
+            fromWrongIds = activeFromWrongIds,
             onSpeak = onSpeak,
             onMarkKnown = onMarkKnown,
             onMarkUnknown = onMarkUnknown,
             onRestart = {
-                activeWords = if (sessionSize <= 0) activePool.shuffled() else activePool.shuffled().take(sessionSize)
+                val result = LearnProgressStore.buildBalancedDeck(
+                    pool = activePool,
+                    knownIds = knownIds,
+                    unknownIds = unknownIds,
+                    maxCount = sessionSize,
+                    excludeIds = lastBatchIds,
+                    isUnknownOnlyPool = isUnknownOnly
+                )
+                activeWords = result.entries
+                activeFromWrongIds = result.fromWrongIds
+                lastBatchIds = result.entries.map { it.id }.toSet()
             },
             onBackToPicker = {
                 activeTitle = null
                 activeWords = emptyList()
+                activeFromWrongIds = emptySet()
+                lastBatchIds = emptySet()
             }
         )
     }
@@ -566,6 +631,7 @@ fun SpellingPracticeFlow(
 private fun SpellingSessionScreen(
     deckTitle: String,
     words: List<WordEntry>,
+    fromWrongIds: Set<String>,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
@@ -573,6 +639,7 @@ private fun SpellingSessionScreen(
     onBackToPicker: () -> Unit
 ) {
     val c = LocalWordbookColors.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
     var currentIndex by remember(words) { mutableIntStateOf(0) }
@@ -717,6 +784,10 @@ private fun SpellingSessionScreen(
                     }
                 }
 
+                if (currentWord.id in fromWrongIds) {
+                    WrongWordReviewBadge()
+                }
+
                 // Meaning Card
                 Column(
                     modifier = Modifier
@@ -795,9 +866,11 @@ private fun SpellingSessionScreen(
                         isCorrect = ok
                         checked = true
                         if (ok) {
+                            SoundEffectsManager.playCorrect(context)
                             score++
                             onMarkKnown(currentWord.id)
                         } else {
+                            SoundEffectsManager.playWrong(context)
                             onMarkUnknown(currentWord.id)
                         }
                     }

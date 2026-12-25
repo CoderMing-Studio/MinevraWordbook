@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -344,6 +345,8 @@ fun SettingsFullScreen(
     onSelectSessionSize: (Int) -> Unit,
     dailyXpGoal: Int,
     onSelectDailyXpGoal: (Int) -> Unit,
+    soundEffectsEnabled: Boolean = true,
+    onToggleSoundEffects: (Boolean) -> Unit = {},
     reminderSettings: ReminderSettings,
     onUpdateReminder: (ReminderSettings) -> Unit,
     onRedownloadDict: () -> Unit,
@@ -1004,6 +1007,24 @@ fun SettingsFullScreen(
                                         }
                                     }
                                 }
+                            }
+
+                            Text(
+                                text = "AUDIO",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.6.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                            SettingsCardGroup {
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.VolumeUp,
+                                    title = "Sound Effects",
+                                    subtitle = if (soundEffectsEnabled) "Play chime on correct & wrong answers" else "Muted during practice sessions",
+                                    checked = soundEffectsEnabled,
+                                    onCheckedChange = onToggleSoundEffects
+                                )
                             }
 
                             Text(
