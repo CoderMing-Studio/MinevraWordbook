@@ -151,6 +151,7 @@ fun CorrectFormsFlow(
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit = {},
     onMarkUnknown: (String) -> Unit = {},
+    onResult: (String, Boolean, Int) -> Unit = { id, ok, _ -> if (ok) onMarkKnown(id) else onMarkUnknown(id) },
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -189,8 +190,7 @@ fun CorrectFormsFlow(
         fromWrongIds = deckResult.second,
         sessionSize = sessionSize,
         onSpeak = onSpeak,
-        onMarkKnown = onMarkKnown,
-        onMarkUnknown = onMarkUnknown,
+        onResult = onResult,
         onRestart = { batchSeed++ },
         onBackToPicker = onBack
     )
@@ -204,8 +204,7 @@ private fun CorrectFormsSession(
     fromWrongIds: Set<String>,
     sessionSize: Int,
     onSpeak: (String) -> Unit,
-    onMarkKnown: (String) -> Unit,
-    onMarkUnknown: (String) -> Unit,
+    onResult: (String, Boolean, Int) -> Unit,
     onRestart: () -> Unit,
     onBackToPicker: () -> Unit
 ) {
@@ -216,6 +215,7 @@ private fun CorrectFormsSession(
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
     var perfectCount by remember(questions) { mutableIntStateOf(0) }
     var comboCount by remember(questions) { mutableIntStateOf(0) }
+    var lastEarnedXp by remember(questions, currentIndex) { mutableIntStateOf(0) }
 
     val currentQ = questions.getOrNull(currentIndex)
 
@@ -745,11 +745,14 @@ private fun CorrectFormsSession(
                                         SoundEffectsManager.playCorrect(context)
                                         perfectCount++
                                         comboCount++
-                                        onMarkKnown(currentQ.entry.id)
+                                        val xp = LearnProgressStore.comboXpForStreak(comboCount)
+                                        lastEarnedXp = xp
+                                        onResult(currentQ.entry.id, true, xp)
                                     } else {
                                         SoundEffectsManager.playWrong(context)
                                         comboCount = 0
-                                        onMarkUnknown(currentQ.entry.id)
+                                        lastEarnedXp = 0
+                                        onResult(currentQ.entry.id, false, 0)
                                     }
                                     checked = true
                                 }
@@ -760,7 +763,7 @@ private fun CorrectFormsSession(
                 } else {
                     AnswerFeedbackActionPanel(
                         isCorrect = lastCheckAllCorrect,
-                        headline = if (lastCheckAllCorrect) "Perfect match!" else "Not quite",
+                        headline = if (lastCheckAllCorrect) "Perfect match! +$lastEarnedXp XP" else "Not quite",
                         detail = if (lastCheckAllCorrect) "All word forms matched correctly" else "Check the correct forms highlighted above",
                         buttonText = if (currentIndex == questions.lastIndex) "Finish" else "Next Word",
                         onButtonClick = { currentIndex++ }

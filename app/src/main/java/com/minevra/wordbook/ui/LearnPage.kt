@@ -114,7 +114,7 @@ fun LearnPage(
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
     onClearStatus: (String) -> Unit,
-    onRecordSkillResult: (String, PracticeSkill, Boolean) -> Unit = { _, _, _ -> },
+    onRecordSkillResult: (String, PracticeSkill, Boolean, Int) -> Unit = { _, _, _, _ -> },
     onAddEntries: (List<WordEntry>, String) -> Unit,
     onManualEditWord: (String) -> Unit,
     onSubScreenChanged: (Boolean) -> Unit,

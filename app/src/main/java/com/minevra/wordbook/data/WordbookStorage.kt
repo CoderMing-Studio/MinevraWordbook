@@ -53,6 +53,18 @@ class WordbookStorage(context: Context) {
         private const val KEY_TAGS = "tags_json_v2"
         private const val KEY_ENTRIES = "entries_json_v1"
         private const val KEY_DARK_THEME = "dark_theme_v1"
+        private const val KEY_LETTER_BOXES_ENABLED = "spelling_letter_boxes_v1"
+
+        fun isLetterBoxesEnabled(context: Context): Boolean =
+            context.getSharedPreferences("minevra_wordbook_prefs", Context.MODE_PRIVATE)
+                .getBoolean(KEY_LETTER_BOXES_ENABLED, true)
+
+        fun setLetterBoxesEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences("minevra_wordbook_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_LETTER_BOXES_ENABLED, enabled)
+                .apply()
+        }
         private const val KEY_THEME_ID = "theme_id_v1"
         private const val KEY_FONT_ID = "font_id_v1"
         private const val KEY_HEADWORD_FONT_ID = "headword_font_id_v1"
@@ -168,6 +180,12 @@ class WordbookStorage(context: Context) {
 
     fun saveSnowEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SNOW_ENABLED, enabled).apply()
+    }
+
+    fun loadLetterBoxesEnabled(): Boolean = prefs.getBoolean(KEY_LETTER_BOXES_ENABLED, true)
+
+    fun saveLetterBoxesEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LETTER_BOXES_ENABLED, enabled).apply()
     }
 
     fun loadWordbookSchemaVersion(hasExistingEntries: Boolean): Int {

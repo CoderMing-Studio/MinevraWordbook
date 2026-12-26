@@ -678,16 +678,22 @@ fun WordbookApp(
                         knownWordIds = k
                         unknownWordIds = u
                     },
-                    onRecordSkillResult = { id, skill, isCorrect ->
-                        val outcome = SkillProgressStore.recordSkillResult(context, id, skill, isCorrect)
+                    onRecordSkillResult = { id, skill, isCorrect, xpDelta ->
+                        val outcome = SkillProgressStore.recordSkillResult(
+                            context = context,
+                            entryId = id,
+                            skill = skill,
+                            isCorrect = isCorrect,
+                            xpDelta = xpDelta
+                        )
                         if (skill == PracticeSkill.VOCAB) {
                             knownWordIds = outcome.knownIds
                             unknownWordIds = outcome.unknownIds
                         }
                         learnStats = LearnProgressStore.loadStats(context)
                         WidgetPrefs.refreshAllWidgets(context)
-                        if (isCorrect) {
-                            xpPopupAmount = 10
+                        if (xpDelta > 0) {
+                            xpPopupAmount = xpDelta
                             xpPopupNonce++
                         }
                         if (outcome.streakJustExtended) {

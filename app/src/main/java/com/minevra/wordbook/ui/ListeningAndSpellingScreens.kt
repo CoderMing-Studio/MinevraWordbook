@@ -3,6 +3,7 @@ package com.minevra.wordbook.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -20,15 +21,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,12 +58,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.LearnProgressStore
@@ -68,10 +75,200 @@ import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordData
 import com.minevra.wordbook.data.WordEntry
+import com.minevra.wordbook.data.WordbookStorage
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 private fun normalizeSpelling(text: String): String =
     text.trim().lowercase().replace(Regex("[\\s-]+"), "")
+
+private enum class SpellingOutcome { NONE, CORRECT, ALMOST, WRONG }
+
+private fun evaluateSpellingAnswer(typed: String, expected: String): Pair<SpellingOutcome, Boolean> {
+    val exp = expected.trim()
+    val inp = typed.trim()
+    if (inp.equals(exp, ignoreCase = true)) return SpellingOutcome.CORRECT to false
+    val normInp = normalizeSpelling(inp)
+    val normExp = normalizeSpelling(exp)
+    if (normInp == normExp) return SpellingOutcome.CORRECT to true
+    val dist = levenshteinDistance(normInp, normExp)
+    if (normExp.length >= 3 && dist in 1..2) return SpellingOutcome.ALMOST to false
+    return SpellingOutcome.WRONG to false
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LetterBoxInput(
+    expected: String,
+    slotChars: Map<Int, Char>,
+    hintedIndices: Set<Int>,
+    outcome: SpellingOutcome
+) {
+    val c = LocalWordbookColors.current
+    val shakeX = remember(expected) { Animatable(0f) }
+
+    LaunchedEffect(outcome) {
+        if (outcome == SpellingOutcome.WRONG || outcome == SpellingOutcome.ALMOST) {
+            val offsets = listOf(14f, -14f, 10f, -10f, 5f, -5f, 0f)
+            for (o in offsets) {
+                shakeX.animateTo(o, animationSpec = tween(42))
+            }
+        } else {
+            shakeX.snapTo(0f)
+        }
+    }
+
+    val editableIndices = remember(expected) {
+        expected.indices.filter { expected[it] != ' ' && expected[it] != '-' }
+    }
+    val nextEmptyIndex = editableIndices.firstOrNull { slotChars[it] == null && it !in hintedIndices }
+
+    // Split expected into word tokens preserving original character indices
+    val wordTokens = remember(expected) {
+        val tokens = mutableListOf<List<Pair<Int, Char>>>()
+        var current = mutableListOf<Pair<Int, Char>>()
+        expected.forEachIndexed { idx, ch ->
+            if (ch == ' ') {
+                if (current.isNotEmpty()) {
+                    tokens.add(current)
+                    current = mutableListOf()
+                }
+            } else {
+                current.add(idx to ch)
+            }
+        }
+        if (current.isNotEmpty()) tokens.add(current)
+        tokens
+    }
+
+    val maxTokenLen = remember(wordTokens) { wordTokens.maxOfOrNull { it.size } ?: 1 }
+    val boxWidth = when {
+        maxTokenLen <= 7 -> 38.dp
+        maxTokenLen <= 10 -> 32.dp
+        maxTokenLen <= 13 -> 26.dp
+        else -> 22.dp
+    }
+    val boxHeight = if (maxTokenLen <= 10) 46.dp else 40.dp
+    val fontSize = when {
+        maxTokenLen <= 7 -> 20.sp
+        maxTokenLen <= 10 -> 18.sp
+        else -> 15.sp
+    }
+
+    var letterOrder = 0
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset { IntOffset(shakeX.value.roundToInt(), 0) },
+        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        wordTokens.forEach { token ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                token.forEach { (origIdx, expChar) ->
+                    if (expChar == '-') {
+                        Box(
+                            modifier = Modifier
+                                .width((boxWidth.value * 0.72f).dp)
+                                .height(boxHeight)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(c.bgSoft)
+                                .border(1.dp, c.border, RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "-",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = fontSize,
+                                fontWeight = FontWeight.Bold,
+                                color = c.inkMuted
+                            )
+                        }
+                    } else {
+                        val order = letterOrder++
+                        val isHinted = origIdx in hintedIndices
+                        val isActive = outcome == SpellingOutcome.NONE && origIdx == nextEmptyIndex
+                        val displayChar = slotChars[origIdx]?.uppercaseChar()?.toString().orEmpty()
+
+                        val boxScale = remember(expected, origIdx) { Animatable(1f) }
+                        LaunchedEffect(outcome) {
+                            if (outcome == SpellingOutcome.CORRECT) {
+                                delay(order * 38L)
+                                boxScale.animateTo(1.18f, animationSpec = tween(90))
+                                boxScale.animateTo(
+                                    1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = 520f
+                                    )
+                                )
+                            } else {
+                                boxScale.snapTo(1f)
+                            }
+                        }
+
+                        val bgColor = when (outcome) {
+                            SpellingOutcome.CORRECT -> Color(0xFF2E9E44).copy(alpha = 0.16f)
+                            SpellingOutcome.ALMOST -> Color(0xFFF59E0B).copy(alpha = 0.18f)
+                            SpellingOutcome.WRONG -> Color(0xFFE05A47).copy(alpha = 0.16f)
+                            SpellingOutcome.NONE -> when {
+                                isHinted -> Color(0xFF9B5DE5).copy(alpha = 0.14f)
+                                else -> c.bgElevated
+                            }
+                        }
+                        val borderColor = when (outcome) {
+                            SpellingOutcome.CORRECT -> Color(0xFF2E9E44)
+                            SpellingOutcome.ALMOST -> Color(0xFFF59E0B)
+                            SpellingOutcome.WRONG -> Color(0xFFE05A47)
+                            SpellingOutcome.NONE -> when {
+                                isHinted -> Color(0xFF9B5DE5)
+                                isActive -> c.accent
+                                displayChar.isNotEmpty() -> c.borderStrong
+                                else -> c.border
+                            }
+                        }
+                        val textColor = when (outcome) {
+                            SpellingOutcome.CORRECT -> Color(0xFF2E9E44)
+                            SpellingOutcome.ALMOST -> Color(0xFFD97706)
+                            SpellingOutcome.WRONG -> Color(0xFFE05A47)
+                            SpellingOutcome.NONE -> if (isHinted) Color(0xFF9B5DE5) else c.ink
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(boxWidth)
+                                .height(boxHeight)
+                                .graphicsLayer {
+                                    scaleX = boxScale.value
+                                    scaleY = boxScale.value
+                                }
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bgColor)
+                                .border(
+                                    width = if (isActive || outcome != SpellingOutcome.NONE || isHinted) 2.dp else 1.2.dp,
+                                    color = borderColor,
+                                    shape = RoundedCornerShape(10.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = displayChar,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = fontSize,
+                                fontWeight = FontWeight.Bold,
+                                color = textColor
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /* ===================== LISTENING PRACTICE (MIXED CHOICE + TYPING) ===================== */
 
@@ -144,8 +341,7 @@ fun ListeningPracticeFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
     onSpeakWithRate: (String, Float) -> Unit,
-    onMarkKnown: (String) -> Unit,
-    onMarkUnknown: (String) -> Unit,
+    onResult: (String, Boolean, Int) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -180,8 +376,7 @@ fun ListeningPracticeFlow(
         questions = activeQuestions,
         fromWrongIds = activeFromWrongIds,
         onSpeakWithRate = onSpeakWithRate,
-        onMarkKnown = onMarkKnown,
-        onMarkUnknown = onMarkUnknown,
+        onResult = onResult,
         onRestart = {
             val next = buildBatch(excludeIds = lastBatchIds)
             activeQuestions = next.first
@@ -199,23 +394,27 @@ private fun ListeningSessionScreen(
     questions: List<ListeningQuestion>,
     fromWrongIds: Set<String>,
     onSpeakWithRate: (String, Float) -> Unit,
-    onMarkKnown: (String) -> Unit,
-    onMarkUnknown: (String) -> Unit,
+    onResult: (String, Boolean, Int) -> Unit,
     onRestart: () -> Unit,
     onBackToPicker: () -> Unit
 ) {
     val c = LocalWordbookColors.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val letterBoxesEnabled = remember { WordbookStorage.isLetterBoxesEnabled(context) }
 
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
     var score by remember(questions) { mutableIntStateOf(0) }
     var comboCount by remember(questions) { mutableIntStateOf(0) }
     var speechRate by remember { mutableStateOf(0.82f) }
     var typedInput by remember(questions, currentIndex) { mutableStateOf("") }
+    var slotChars by remember(questions, currentIndex) { mutableStateOf<Map<Int, Char>>(emptyMap()) }
+    var hintedIndices by remember(questions, currentIndex) { mutableStateOf<Set<Int>>(emptySet()) }
+    var hintsUsed by remember(questions, currentIndex) { mutableIntStateOf(0) }
     var pickedOption by remember(questions, currentIndex) { mutableStateOf<String?>(null) }
     var checked by remember(questions, currentIndex) { mutableStateOf(false) }
-    var isCorrect by remember(questions, currentIndex) { mutableStateOf(false) }
+    var outcome by remember(questions, currentIndex) { mutableStateOf(SpellingOutcome.NONE) }
+    var lastEarnedXp by remember(questions, currentIndex) { mutableIntStateOf(0) }
     var spacingCorrected by remember(questions, currentIndex) { mutableStateOf(false) }
 
     val currentQ = questions.getOrNull(currentIndex)
@@ -314,6 +513,15 @@ private fun ListeningSessionScreen(
                 onRestart = onRestart
             )
         } else {
+            val expected = currentQ.entry.displayHeadword.trim()
+            val editableIndices = remember(expected) {
+                expected.indices.filter { expected[it] != ' ' && expected[it] != '-' }
+            }
+            val maxHints = remember(editableIndices) {
+                minOf(3, (editableIndices.size / 2).coerceAtLeast(1))
+            }
+            val hintsLeft = (maxHints - hintsUsed).coerceAtLeast(0)
+
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -322,13 +530,63 @@ private fun ListeningSessionScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(
-                    text = if (currentQ.isTyping) "LISTEN & TYPE THE WORD" else "LISTEN & CHOOSE THE WORD",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    letterSpacing = 0.6.sp,
-                    color = c.inkMuted
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (currentQ.isTyping) "LISTEN & TYPE THE WORD" else "LISTEN & CHOOSE THE WORD",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.6.sp,
+                        color = c.inkMuted
+                    )
+                    if (currentQ.isTyping && !checked) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (hintsLeft > 0) c.bgSoft else c.bgSoft.copy(alpha = 0.45f))
+                                .clickable(enabled = hintsLeft > 0) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val candidates = editableIndices.filter { idx ->
+                                        idx !in hintedIndices && !slotChars[idx]?.equals(expected[idx], ignoreCase = true).let { it == true }
+                                    }.ifEmpty { editableIndices.filter { it !in hintedIndices } }
+                                    if (candidates.isNotEmpty()) {
+                                        val pick = candidates.random()
+                                        hintedIndices = hintedIndices + pick
+                                        slotChars = slotChars + (pick to expected[pick])
+                                        hintsUsed++
+                                        if (!letterBoxesEnabled) {
+                                            typedInput = expected.indices.map { i ->
+                                                when {
+                                                    expected[i] == ' ' -> ' '
+                                                    expected[i] == '-' -> '-'
+                                                    i in hintedIndices -> expected[i]
+                                                    else -> typedInput.getOrNull(i) ?: '_'
+                                                }
+                                            }.joinToString("").trimEnd('_')
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lightbulb,
+                                contentDescription = "Hint",
+                                tint = if (hintsLeft > 0) Color(0xFF9B5DE5) else c.inkMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Hint ($hintsLeft)",
+                                fontSize = 12.sp,
+                                color = if (hintsLeft > 0) c.inkSecondary else c.inkMuted
+                            )
+                        }
+                    }
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -433,32 +691,41 @@ private fun ListeningSessionScreen(
                 }
 
                 if (currentQ.isTyping) {
-                    // Typed display box
-                    val borderCol by animateColorAsState(
-                        targetValue = when {
-                            !checked -> c.borderStrong
-                            isCorrect -> Color(0xFF2E9E44)
-                            else -> Color(0xFFE05A47)
-                        },
-                        label = "listenInputBorder"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(c.bgElevated)
-                            .border(2.dp, borderCol, RoundedCornerShape(18.dp))
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = typedInput.ifEmpty { "Tap keys below..." },
-                            fontFamily = FontFamily.Serif,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (typedInput.isEmpty()) c.inkMuted else c.ink,
-                            textAlign = TextAlign.Center
+                    if (letterBoxesEnabled) {
+                        LetterBoxInput(
+                            expected = expected,
+                            slotChars = slotChars,
+                            hintedIndices = hintedIndices,
+                            outcome = outcome
                         )
+                    } else {
+                        val borderCol by animateColorAsState(
+                            targetValue = when (outcome) {
+                                SpellingOutcome.NONE -> c.borderStrong
+                                SpellingOutcome.CORRECT -> Color(0xFF2E9E44)
+                                SpellingOutcome.ALMOST -> Color(0xFFF59E0B)
+                                SpellingOutcome.WRONG -> Color(0xFFE05A47)
+                            },
+                            label = "listenInputBorder"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(c.bgElevated)
+                                .border(2.dp, borderCol, RoundedCornerShape(18.dp))
+                                .padding(horizontal = 20.dp, vertical = 18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = typedInput.ifEmpty { "Tap keys below..." },
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (typedInput.isEmpty()) c.inkMuted else c.ink,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 } else {
                     Column(
@@ -467,7 +734,7 @@ private fun ListeningSessionScreen(
                     ) {
                         currentQ.options.forEach { opt ->
                             val isPicked = pickedOption == opt
-                            val isRight = opt.equals(currentQ.entry.displayHeadword.trim(), ignoreCase = true)
+                            val isRight = opt.equals(expected, ignoreCase = true)
                             val bg by animateColorAsState(
                                 targetValue = when {
                                     !checked -> c.bgElevated
@@ -496,17 +763,20 @@ private fun ListeningSessionScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         pickedOption = opt
                                         val ok = isRight
-                                        isCorrect = ok
+                                        outcome = if (ok) SpellingOutcome.CORRECT else SpellingOutcome.WRONG
                                         checked = true
                                         if (ok) {
                                             SoundEffectsManager.playCorrect(context)
                                             score++
                                             comboCount++
-                                            onMarkKnown(currentQ.entry.id)
+                                            val xp = LearnProgressStore.comboXpForStreak(comboCount)
+                                            lastEarnedXp = xp
+                                            onResult(currentQ.entry.id, true, xp)
                                         } else {
                                             SoundEffectsManager.playWrong(context)
                                             comboCount = 0
-                                            onMarkUnknown(currentQ.entry.id)
+                                            lastEarnedXp = 0
+                                            onResult(currentQ.entry.id, false, 0)
                                         }
                                     }
                                     .padding(horizontal = 18.dp, vertical = 15.dp),
@@ -527,41 +797,90 @@ private fun ListeningSessionScreen(
 
             if (checked) {
                 AnswerFeedbackActionPanel(
-                    isCorrect = isCorrect,
-                    headline = if (isCorrect) "Correct! +10 XP" else "Not quite",
+                    isCorrect = outcome == SpellingOutcome.CORRECT,
+                    isAlmost = outcome == SpellingOutcome.ALMOST,
+                    headline = when (outcome) {
+                        SpellingOutcome.CORRECT -> "Correct! +$lastEarnedXp XP"
+                        SpellingOutcome.ALMOST -> "Almost! +$lastEarnedXp XP"
+                        else -> "Not quite"
+                    },
                     detail = when {
-                        isCorrect && spacingCorrected -> "Auto-corrected spacing: ${currentQ.entry.displayHeadword}"
-                        isCorrect -> currentQ.entry.primaryMeaning.ifBlank { currentQ.entry.displayHeadword }
-                        else -> "Answer: ${currentQ.entry.displayHeadword}"
+                        outcome == SpellingOutcome.CORRECT && spacingCorrected -> "Auto-corrected spacing: $expected"
+                        outcome == SpellingOutcome.CORRECT -> currentQ.entry.primaryMeaning.ifBlank { expected }
+                        outcome == SpellingOutcome.ALMOST -> "Close! Correct spelling: $expected (added to review)"
+                        else -> "Answer: $expected"
                     },
                     buttonText = if (currentIndex == questions.lastIndex) "Finish" else "Next Word",
                     onButtonClick = { currentIndex++ }
                 )
             } else if (currentQ.isTyping) {
+                val canSubmit = if (letterBoxesEnabled) {
+                    editableIndices.any { slotChars[it] != null }
+                } else {
+                    typedInput.trim().isNotEmpty()
+                }
                 ThemeQwertyKeyboard(
-                    highlightedChars = currentQ.entry.displayHeadword.lowercase().toSet(),
-                    onChar = { ch -> if (typedInput.length < 32) typedInput += ch },
-                    onBackspace = { if (typedInput.isNotEmpty()) typedInput = typedInput.dropLast(1) },
-                    onSpace = { if (typedInput.isNotEmpty() && !typedInput.endsWith(' ')) typedInput += ' ' },
-                    submitEnabled = typedInput.trim().isNotEmpty(),
-                    onSubmit = {
-                        val expected = currentQ.entry.displayHeadword.trim()
-                        val exact = typedInput.trim().equals(expected, ignoreCase = true)
-                        val normalized = !exact && normalizeSpelling(typedInput) == normalizeSpelling(expected)
-                        val ok = exact || normalized
-                        isCorrect = ok
-                        spacingCorrected = normalized
-                        if (normalized) typedInput = expected
-                        checked = true
-                        if (ok) {
-                            SoundEffectsManager.playCorrect(context)
-                            score++
-                            comboCount++
-                            onMarkKnown(currentQ.entry.id)
+                    highlightedChars = expected.lowercase().toSet(),
+                    onChar = { ch ->
+                        if (letterBoxesEnabled) {
+                            val nextIdx = editableIndices.firstOrNull { slotChars[it] == null && it !in hintedIndices }
+                            if (nextIdx != null) slotChars = slotChars + (nextIdx to ch)
                         } else {
-                            SoundEffectsManager.playWrong(context)
-                            comboCount = 0
-                            onMarkUnknown(currentQ.entry.id)
+                            if (typedInput.length < 32) typedInput += ch
+                        }
+                    },
+                    onBackspace = {
+                        if (letterBoxesEnabled) {
+                            val lastIdx = editableIndices.lastOrNull { slotChars[it] != null && it !in hintedIndices }
+                            if (lastIdx != null) slotChars = slotChars - lastIdx
+                        } else {
+                            if (typedInput.isNotEmpty()) typedInput = typedInput.dropLast(1)
+                        }
+                    },
+                    onSpace = {
+                        if (!letterBoxesEnabled && typedInput.isNotEmpty() && !typedInput.endsWith(' ')) {
+                            typedInput += ' '
+                        }
+                    },
+                    submitEnabled = canSubmit,
+                    onSubmit = {
+                        val submitted = if (letterBoxesEnabled) {
+                            expected.indices.map { i ->
+                                when (val ec = expected[i]) {
+                                    ' ', '-' -> ec
+                                    else -> slotChars[i] ?: ' '
+                                }
+                            }.joinToString("")
+                        } else {
+                            typedInput
+                        }
+                        val (evalOutcome, spaced) = evaluateSpellingAnswer(submitted, expected)
+                        outcome = evalOutcome
+                        spacingCorrected = spaced
+                        checked = true
+                        when (evalOutcome) {
+                            SpellingOutcome.CORRECT -> {
+                                SoundEffectsManager.playCorrect(context)
+                                score++
+                                comboCount++
+                                val baseXp = LearnProgressStore.comboXpForStreak(comboCount)
+                                val xp = (baseXp - hintsUsed * 3).coerceAtLeast(1)
+                                lastEarnedXp = xp
+                                onResult(currentQ.entry.id, true, xp)
+                            }
+                            SpellingOutcome.ALMOST -> {
+                                SoundEffectsManager.playWrong(context)
+                                val xp = (5 - hintsUsed * 2).coerceAtLeast(1)
+                                lastEarnedXp = xp
+                                // Combo preserved, but added to review (isCorrect = false)
+                                onResult(currentQ.entry.id, false, xp)
+                            }
+                            else -> {
+                                SoundEffectsManager.playWrong(context)
+                                comboCount = 0
+                                lastEarnedXp = 0
+                                onResult(currentQ.entry.id, false, 0)
+                            }
                         }
                     }
                 )
@@ -577,8 +896,7 @@ fun SpellingPracticeFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
     onSpeak: (String) -> Unit,
-    onMarkKnown: (String) -> Unit,
-    onMarkUnknown: (String) -> Unit,
+    onResult: (String, Boolean, Int) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -614,8 +932,7 @@ fun SpellingPracticeFlow(
         words = activeWords,
         fromWrongIds = activeFromWrongIds,
         onSpeak = onSpeak,
-        onMarkKnown = onMarkKnown,
-        onMarkUnknown = onMarkUnknown,
+        onResult = onResult,
         onRestart = {
             val next = buildBatch(excludeIds = lastBatchIds)
             activeWords = next.first
@@ -633,23 +950,26 @@ private fun SpellingSessionScreen(
     words: List<WordEntry>,
     fromWrongIds: Set<String>,
     onSpeak: (String) -> Unit,
-    onMarkKnown: (String) -> Unit,
-    onMarkUnknown: (String) -> Unit,
+    onResult: (String, Boolean, Int) -> Unit,
     onRestart: () -> Unit,
     onBackToPicker: () -> Unit
 ) {
     val c = LocalWordbookColors.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val letterBoxesEnabled = remember { WordbookStorage.isLetterBoxesEnabled(context) }
 
     var currentIndex by remember(words) { mutableIntStateOf(0) }
     var score by remember(words) { mutableIntStateOf(0) }
     var comboCount by remember(words) { mutableIntStateOf(0) }
     var typedInput by remember(words, currentIndex) { mutableStateOf("") }
+    var slotChars by remember(words, currentIndex) { mutableStateOf<Map<Int, Char>>(emptyMap()) }
+    var hintedIndices by remember(words, currentIndex) { mutableStateOf<Set<Int>>(emptySet()) }
+    var hintsUsed by remember(words, currentIndex) { mutableIntStateOf(0) }
     var checked by remember(words, currentIndex) { mutableStateOf(false) }
-    var isCorrect by remember(words, currentIndex) { mutableStateOf(false) }
+    var outcome by remember(words, currentIndex) { mutableStateOf(SpellingOutcome.NONE) }
+    var lastEarnedXp by remember(words, currentIndex) { mutableIntStateOf(0) }
     var spacingCorrected by remember(words, currentIndex) { mutableStateOf(false) }
-    var revealedHintCount by remember(words, currentIndex) { mutableIntStateOf(0) }
 
     val currentWord = words.getOrNull(currentIndex)
     val targetProgress = if (words.isEmpty()) 0f else currentIndex.toFloat() / words.size.toFloat()
@@ -740,6 +1060,14 @@ private fun SpellingSessionScreen(
             )
         } else {
             val expected = currentWord.displayHeadword.trim()
+            val editableIndices = remember(expected) {
+                expected.indices.filter { expected[it] != ' ' && expected[it] != '-' }
+            }
+            val maxHints = remember(editableIndices) {
+                minOf(3, (editableIndices.size / 2).coerceAtLeast(1))
+            }
+            val hintsLeft = (maxHints - hintsUsed).coerceAtLeast(0)
+
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -753,7 +1081,7 @@ private fun SpellingSessionScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "SPELL THE WORD (${expected.length} LETTERS)",
+                        text = "SPELL THE WORD (${editableIndices.size} LETTERS)",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.5.sp,
                         letterSpacing = 0.6.sp,
@@ -763,12 +1091,27 @@ private fun SpellingSessionScreen(
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(c.bgSoft)
-                                .clickable {
+                                .background(if (hintsLeft > 0) c.bgSoft else c.bgSoft.copy(alpha = 0.45f))
+                                .clickable(enabled = hintsLeft > 0) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (revealedHintCount < expected.length) {
-                                        revealedHintCount++
-                                        typedInput = expected.take(revealedHintCount)
+                                    val candidates = editableIndices.filter { idx ->
+                                        idx !in hintedIndices && !slotChars[idx]?.equals(expected[idx], ignoreCase = true).let { it == true }
+                                    }.ifEmpty { editableIndices.filter { it !in hintedIndices } }
+                                    if (candidates.isNotEmpty()) {
+                                        val pick = candidates.random()
+                                        hintedIndices = hintedIndices + pick
+                                        slotChars = slotChars + (pick to expected[pick])
+                                        hintsUsed++
+                                        if (!letterBoxesEnabled) {
+                                            typedInput = expected.indices.map { i ->
+                                                when {
+                                                    expected[i] == ' ' -> ' '
+                                                    expected[i] == '-' -> '-'
+                                                    i in hintedIndices -> expected[i]
+                                                    else -> typedInput.getOrNull(i) ?: '_'
+                                                }
+                                            }.joinToString("").trimEnd('_')
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -778,10 +1121,14 @@ private fun SpellingSessionScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Lightbulb,
                                 contentDescription = "Hint",
-                                tint = c.inkSecondary,
+                                tint = if (hintsLeft > 0) Color(0xFF9B5DE5) else c.inkMuted,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Text(text = "Hint", fontSize = 12.sp, color = c.inkSecondary)
+                            Text(
+                                text = "Hint ($hintsLeft)",
+                                fontSize = 12.sp,
+                                color = if (hintsLeft > 0) c.inkSecondary else c.inkMuted
+                            )
                         }
                     }
                 }
@@ -833,69 +1180,128 @@ private fun SpellingSessionScreen(
                     }
                 }
 
-                // Input Box
-                val borderCol by animateColorAsState(
-                    targetValue = when {
-                        !checked -> c.borderStrong
-                        isCorrect -> Color(0xFF2E9E44)
-                        else -> Color(0xFFE05A47)
-                    },
-                    label = "spellInputBorder"
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(c.bgElevated)
-                        .border(2.dp, borderCol, RoundedCornerShape(18.dp))
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = typedInput.ifEmpty { "Type with keyboard below..." },
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (typedInput.isEmpty()) c.inkMuted else c.ink,
-                        textAlign = TextAlign.Center
+                // Input Area (Letter Boxes or Classic Text Box)
+                if (letterBoxesEnabled) {
+                    LetterBoxInput(
+                        expected = expected,
+                        slotChars = slotChars,
+                        hintedIndices = hintedIndices,
+                        outcome = outcome
                     )
+                } else {
+                    val borderCol by animateColorAsState(
+                        targetValue = when (outcome) {
+                            SpellingOutcome.NONE -> c.borderStrong
+                            SpellingOutcome.CORRECT -> Color(0xFF2E9E44)
+                            SpellingOutcome.ALMOST -> Color(0xFFF59E0B)
+                            SpellingOutcome.WRONG -> Color(0xFFE05A47)
+                        },
+                        label = "spellInputBorder"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(c.bgElevated)
+                            .border(2.dp, borderCol, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = typedInput.ifEmpty { "Type with keyboard below..." },
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (typedInput.isEmpty()) c.inkMuted else c.ink,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
 
             if (!checked) {
+                val canSubmit = if (letterBoxesEnabled) {
+                    editableIndices.any { slotChars[it] != null }
+                } else {
+                    typedInput.trim().isNotEmpty()
+                }
                 ThemeQwertyKeyboard(
                     highlightedChars = expected.lowercase().toSet(),
-                    onChar = { ch -> if (typedInput.length < 32) typedInput += ch },
-                    onBackspace = { if (typedInput.isNotEmpty()) typedInput = typedInput.dropLast(1) },
-                    onSpace = { if (typedInput.isNotEmpty() && !typedInput.endsWith(' ')) typedInput += ' ' },
-                    submitEnabled = typedInput.trim().isNotEmpty(),
-                    onSubmit = {
-                        val exact = typedInput.trim().equals(expected, ignoreCase = true)
-                        val normalized = !exact && normalizeSpelling(typedInput) == normalizeSpelling(expected)
-                        val ok = exact || normalized
-                        isCorrect = ok
-                        spacingCorrected = normalized
-                        if (normalized) typedInput = expected
-                        checked = true
-                        if (ok) {
-                            SoundEffectsManager.playCorrect(context)
-                            score++
-                            comboCount++
-                            onMarkKnown(currentWord.id)
+                    onChar = { ch ->
+                        if (letterBoxesEnabled) {
+                            val nextIdx = editableIndices.firstOrNull { slotChars[it] == null && it !in hintedIndices }
+                            if (nextIdx != null) slotChars = slotChars + (nextIdx to ch)
                         } else {
-                            SoundEffectsManager.playWrong(context)
-                            comboCount = 0
-                            onMarkUnknown(currentWord.id)
+                            if (typedInput.length < 32) typedInput += ch
+                        }
+                    },
+                    onBackspace = {
+                        if (letterBoxesEnabled) {
+                            val lastIdx = editableIndices.lastOrNull { slotChars[it] != null && it !in hintedIndices }
+                            if (lastIdx != null) slotChars = slotChars - lastIdx
+                        } else {
+                            if (typedInput.isNotEmpty()) typedInput = typedInput.dropLast(1)
+                        }
+                    },
+                    onSpace = {
+                        if (!letterBoxesEnabled && typedInput.isNotEmpty() && !typedInput.endsWith(' ')) {
+                            typedInput += ' '
+                        }
+                    },
+                    submitEnabled = canSubmit,
+                    onSubmit = {
+                        val submitted = if (letterBoxesEnabled) {
+                            expected.indices.map { i ->
+                                when (val ec = expected[i]) {
+                                    ' ', '-' -> ec
+                                    else -> slotChars[i] ?: ' '
+                                }
+                            }.joinToString("")
+                        } else {
+                            typedInput
+                        }
+                        val (evalOutcome, spaced) = evaluateSpellingAnswer(submitted, expected)
+                        outcome = evalOutcome
+                        spacingCorrected = spaced
+                        checked = true
+                        when (evalOutcome) {
+                            SpellingOutcome.CORRECT -> {
+                                SoundEffectsManager.playCorrect(context)
+                                score++
+                                comboCount++
+                                val baseXp = LearnProgressStore.comboXpForStreak(comboCount)
+                                val xp = (baseXp - hintsUsed * 3).coerceAtLeast(1)
+                                lastEarnedXp = xp
+                                onResult(currentWord.id, true, xp)
+                            }
+                            SpellingOutcome.ALMOST -> {
+                                SoundEffectsManager.playWrong(context)
+                                val xp = (5 - hintsUsed * 2).coerceAtLeast(1)
+                                lastEarnedXp = xp
+                                onResult(currentWord.id, false, xp)
+                            }
+                            else -> {
+                                SoundEffectsManager.playWrong(context)
+                                comboCount = 0
+                                lastEarnedXp = 0
+                                onResult(currentWord.id, false, 0)
+                            }
                         }
                     }
                 )
             } else {
                 AnswerFeedbackActionPanel(
-                    isCorrect = isCorrect,
-                    headline = if (isCorrect) "Correct! +10 XP" else "Not quite",
+                    isCorrect = outcome == SpellingOutcome.CORRECT,
+                    isAlmost = outcome == SpellingOutcome.ALMOST,
+                    headline = when (outcome) {
+                        SpellingOutcome.CORRECT -> "Correct! +$lastEarnedXp XP"
+                        SpellingOutcome.ALMOST -> "Almost! +$lastEarnedXp XP"
+                        else -> "Not quite"
+                    },
                     detail = when {
-                        isCorrect && spacingCorrected -> "Auto-corrected spacing: $expected"
-                        isCorrect -> "Spelled $expected perfectly"
+                        outcome == SpellingOutcome.CORRECT && spacingCorrected -> "Auto-corrected spacing: $expected"
+                        outcome == SpellingOutcome.CORRECT -> "Spelled $expected perfectly"
+                        outcome == SpellingOutcome.ALMOST -> "Close! Correct spelling: $expected (added to review)"
                         else -> "Correct spelling: $expected"
                     },
                     buttonText = if (currentIndex == words.lastIndex) "Finish" else "Next Word",

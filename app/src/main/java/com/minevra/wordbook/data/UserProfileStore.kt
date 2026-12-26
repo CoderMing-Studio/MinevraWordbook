@@ -20,9 +20,20 @@ object AppMetadata {
     const val WEBSITE_URL = "https://www.coderming.com/"
     const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
     const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
-    const val CURRENT_VERSION = "1.4.2"
+    const val CURRENT_VERSION = "1.4.3"
 
     val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.4.3",
+            date = "December 2026",
+            highlights = listOf(
+                "Added per-letter Spelling & Listening typing boxes with automatic spaces and pre-filled hyphens—plus a toggle in Settings → Preferences to switch back to classic free-text mode anytime.",
+                "Added animated answer feedback on letter boxes: green sequential wave bounce on correct answers, yellow shake on 1–2 letter typos ('Almost!'), and red shake on wrong answers.",
+                "Added 'Almost!' (yellow) evaluation for 1–2 letter typos: awards reduced XP (+5 XP), preserves your combo streak, and still adds the word to Review.",
+                "Upgraded Hints with a per-word limit (up to 3 random letter reveals) and a -3 XP deduction per hint used.",
+                "Added scaling Combo XP across all practice modes: +10 → +12 → +15 → +20 → +30 XP as your streak grows."
+            )
+        ),
         ChangelogEntry(
             version = "1.4.2",
             date = "December 2026",

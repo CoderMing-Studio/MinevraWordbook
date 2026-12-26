@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -1072,6 +1073,18 @@ fun SettingsFullScreen(
                                     subtitle = if (soundEffectsEnabled) "Play chime on correct & wrong answers" else "Muted during practice sessions",
                                     checked = soundEffectsEnabled,
                                     onCheckedChange = onToggleSoundEffects
+                                )
+                                var letterBoxesOn by remember { mutableStateOf(com.minevra.wordbook.data.WordbookStorage.isLetterBoxesEnabled(context)) }
+                                HorizontalDivider(thickness = 1.dp, color = c.border, modifier = Modifier.padding(horizontal = 16.dp))
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.Spellcheck,
+                                    title = "Spelling Letter Boxes",
+                                    subtitle = if (letterBoxesOn) "Show per-letter boxes with auto spaces & hyphens" else "Classic free-text input box",
+                                    checked = letterBoxesOn,
+                                    onCheckedChange = { next ->
+                                        letterBoxesOn = next
+                                        com.minevra.wordbook.data.WordbookStorage.setLetterBoxesEnabled(context, next)
+                                    }
                                 )
                             }
 

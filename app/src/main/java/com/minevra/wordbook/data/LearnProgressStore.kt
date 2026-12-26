@@ -233,6 +233,14 @@ object LearnProgressStore {
         )
     }
 
+    fun comboXpForStreak(comboCount: Int): Int = when {
+        comboCount <= 1 -> 10
+        comboCount == 2 -> 12
+        comboCount == 3 -> 15
+        comboCount == 4 -> 20
+        else -> 30
+    }
+
     fun awardBonusXp(context: Context, bonusXp: Int) {
         if (bonusXp <= 0) return
         awardActivity(context, xpDelta = bonusXp, reviewDelta = 0)
@@ -474,10 +482,11 @@ object SkillProgressStore {
         context: Context,
         entryId: String,
         skill: PracticeSkill,
-        isCorrect: Boolean
+        isCorrect: Boolean,
+        xpDelta: Int = if (isCorrect) 10 else 2
     ): ReviewOutcome {
         if (skill == PracticeSkill.VOCAB) {
-            return LearnProgressStore.recordReviewWithOutcome(context, entryId, isCorrect)
+            return LearnProgressStore.recordReviewWithOutcome(context, entryId, isCorrect, xpDelta = xpDelta)
         }
         // Update ONLY this skill's known/unknown sets (do NOT overwrite Vocabulary known/unknown!)
         val prevKnown = loadKnownIds(context, skill)
@@ -493,7 +502,7 @@ object SkillProgressStore {
         // Still award XP, daily review count, and daily streak progress
         val (justExtended, streakDays) = LearnProgressStore.recordActivityOnly(
             context = context,
-            xpDelta = if (isCorrect) 10 else 2,
+            xpDelta = xpDelta,
             reviewDelta = 1
         )
         return ReviewOutcome(

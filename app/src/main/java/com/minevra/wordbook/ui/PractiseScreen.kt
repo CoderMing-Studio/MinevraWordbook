@@ -112,7 +112,7 @@ fun PractiseScreen(
     onSpeakWithRate: (String, Float) -> Unit = { t, _ -> onSpeak(t) },
     onMarkKnown: (String) -> Unit = {},
     onMarkUnknown: (String) -> Unit = {},
-    onRecordSkillResult: (String, PracticeSkill, Boolean) -> Unit = { id, _, ok ->
+    onRecordSkillResult: (String, PracticeSkill, Boolean, Int) -> Unit = { id, _, ok, _ ->
         if (ok) onMarkKnown(id) else onMarkUnknown(id)
     },
     onShowToast: (String) -> Unit,
@@ -167,6 +167,7 @@ fun PractiseScreen(
                 onSpeak = onSpeak,
                 onMarkKnown = onMarkKnown,
                 onMarkUnknown = onMarkUnknown,
+                onResult = { id, ok, xp -> onRecordSkillResult(id, PracticeSkill.VOCAB, ok, xp) },
                 onBack = { route = PractiseRoute.HUB }
             )
 
@@ -174,8 +175,9 @@ fun PractiseScreen(
                 allEntries = entries,
                 tags = tags,
                 onSpeak = onSpeak,
-                onMarkKnown = { id -> onRecordSkillResult(id, PracticeSkill.FORMS, true) },
-                onMarkUnknown = { id -> onRecordSkillResult(id, PracticeSkill.FORMS, false) },
+                onMarkKnown = { id -> onRecordSkillResult(id, PracticeSkill.FORMS, true, 10) },
+                onMarkUnknown = { id -> onRecordSkillResult(id, PracticeSkill.FORMS, false, 0) },
+                onResult = { id, ok, xp -> onRecordSkillResult(id, PracticeSkill.FORMS, ok, xp) },
                 onBack = { route = PractiseRoute.HUB }
             )
 
@@ -183,8 +185,7 @@ fun PractiseScreen(
                 allEntries = entries,
                 tags = tags,
                 onSpeakWithRate = onSpeakWithRate,
-                onMarkKnown = { id -> onRecordSkillResult(id, PracticeSkill.LISTENING, true) },
-                onMarkUnknown = { id -> onRecordSkillResult(id, PracticeSkill.LISTENING, false) },
+                onResult = { id, ok, xp -> onRecordSkillResult(id, PracticeSkill.LISTENING, ok, xp) },
                 onBack = { route = PractiseRoute.HUB }
             )
 
@@ -192,8 +193,7 @@ fun PractiseScreen(
                 allEntries = entries,
                 tags = tags,
                 onSpeak = onSpeak,
-                onMarkKnown = { id -> onRecordSkillResult(id, PracticeSkill.SPELLING, true) },
-                onMarkUnknown = { id -> onRecordSkillResult(id, PracticeSkill.SPELLING, false) },
+                onResult = { id, ok, xp -> onRecordSkillResult(id, PracticeSkill.SPELLING, ok, xp) },
                 onBack = { route = PractiseRoute.HUB }
             )
         }
@@ -205,6 +205,7 @@ fun PractiseScreen(
 @Composable
 internal fun AnswerFeedbackActionPanel(
     isCorrect: Boolean,
+    isAlmost: Boolean = false,
     headline: String,
     detail: String? = null,
     buttonText: String,
@@ -219,10 +220,26 @@ internal fun AnswerFeedbackActionPanel(
         label = "fbBtnScale"
     )
 
-    val topColor = if (isCorrect) Color(0xFF58CC02) else Color(0xFFFF595E)
-    val bottomColor = if (isCorrect) Color(0xFF46A302) else Color(0xFFD62828)
-    val depthColor = if (isCorrect) Color(0xFF367D00) else Color(0xFFA4161A)
-    val tintColor = if (isCorrect) Color(0xFF2E9E44) else Color(0xFFE05A47)
+    val topColor = when {
+        isCorrect -> Color(0xFF58CC02)
+        isAlmost -> Color(0xFFF59E0B)
+        else -> Color(0xFFFF595E)
+    }
+    val bottomColor = when {
+        isCorrect -> Color(0xFF46A302)
+        isAlmost -> Color(0xFFD97706)
+        else -> Color(0xFFD62828)
+    }
+    val depthColor = when {
+        isCorrect -> Color(0xFF367D00)
+        isAlmost -> Color(0xFFB45309)
+        else -> Color(0xFFA4161A)
+    }
+    val tintColor = when {
+        isCorrect -> Color(0xFF2E9E44)
+        isAlmost -> Color(0xFFD97706)
+        else -> Color(0xFFE05A47)
+    }
 
     Column(
         modifier = Modifier
@@ -649,6 +666,7 @@ private fun FillingBlanksFlow(
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
+    onResult: (String, Boolean, Int) -> Unit = { id, ok, _ -> if (ok) onMarkKnown(id) else onMarkUnknown(id) },
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -685,8 +703,7 @@ private fun FillingBlanksFlow(
         fromWrongIds = deckResult.second,
         sessionSize = sessionSize,
         onSpeak = onSpeak,
-        onMarkKnown = onMarkKnown,
-        onMarkUnknown = onMarkUnknown,
+        onResult = onResult,
         onRestart = { batchSeed++ },
         onBackToPicker = onBack
     )
@@ -699,8 +716,7 @@ private fun FillingBlanksSession(
     fromWrongIds: Set<String>,
     sessionSize: Int,
     onSpeak: (String) -> Unit,
-    onMarkKnown: (String) -> Unit,
-    onMarkUnknown: (String) -> Unit,
+    onResult: (String, Boolean, Int) -> Unit,
     onRestart: () -> Unit,
     onBackToPicker: () -> Unit
 ) {
@@ -712,6 +728,7 @@ private fun FillingBlanksSession(
     var selectedOption by remember(questions, currentIndex) { mutableStateOf<String?>(null) }
     var correctCount by remember(questions) { mutableIntStateOf(0) }
     var comboCount by remember(questions) { mutableIntStateOf(0) }
+    var lastEarnedXp by remember(questions, currentIndex) { mutableIntStateOf(0) }
 
     val cardScale = remember { Animatable(1f) }
     val shakeX = remember { Animatable(0f) }
@@ -1069,11 +1086,14 @@ private fun FillingBlanksSession(
                                             SoundEffectsManager.playCorrect(context)
                                             correctCount++
                                             comboCount++
-                                            onMarkKnown(q.entry.id)
+                                            val xp = LearnProgressStore.comboXpForStreak(comboCount)
+                                            lastEarnedXp = xp
+                                            onResult(q.entry.id, true, xp)
                                         } else {
                                             SoundEffectsManager.playWrong(context)
                                             comboCount = 0
-                                            onMarkUnknown(q.entry.id)
+                                            lastEarnedXp = 0
+                                            onResult(q.entry.id, false, 0)
                                         }
                                     }
                                     .padding(horizontal = 20.dp, vertical = 18.dp),
@@ -1103,7 +1123,7 @@ private fun FillingBlanksSession(
             ) {
                 AnswerFeedbackActionPanel(
                     isCorrect = isCorrect,
-                    headline = if (isCorrect) "Correct!" else "Not quite",
+                    headline = if (isCorrect) "Correct! +$lastEarnedXp XP" else "Not quite",
                     detail = if (isCorrect) "Great sentence completion" else "Correct word: ${currentQ.correctAnswer}",
                     buttonText = if (currentIndex == questions.lastIndex) "Finish" else "Next Sentence",
                     onButtonClick = { currentIndex++ }
