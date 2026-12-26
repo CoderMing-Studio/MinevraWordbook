@@ -24,7 +24,7 @@ import com.minevra.wordbook.data.TtsManager
 import com.minevra.wordbook.data.WordbookStorage
 import com.minevra.wordbook.ui.AppFontOption
 import com.minevra.wordbook.ui.AppThemeOption
-import com.minevra.wordbook.ui.FullScreenSnowfallOverlay
+import com.minevra.wordbook.ui.FullScreenSnowfallContainer
 import com.minevra.wordbook.ui.HeadwordFontOption
 import com.minevra.wordbook.ui.MinevraWordbookTheme
 import com.minevra.wordbook.ui.WordbookApp
@@ -87,7 +87,10 @@ class MainActivity : ComponentActivity() {
                 headwordFontOption = headwordFontOption,
                 fontSizeStep = fontSizeStep
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                FullScreenSnowfallContainer(
+                    enabled = snowEnabled,
+                    isDarkSnowTheme = themeOption.isDark
+                ) {
                     WordbookApp(
                         themeOption = themeOption,
                         onSelectTheme = { next ->
@@ -129,11 +132,6 @@ class MainActivity : ComponentActivity() {
                         ttsManager = ttsManager,
                         incomingTextRequest = incomingRequest,
                         onConsumeIncomingText = { incomingTextState.value = null }
-                    )
-
-                    FullScreenSnowfallOverlay(
-                        enabled = snowEnabled,
-                        isDarkSnowTheme = themeOption.isDark
                     )
                 }
             }

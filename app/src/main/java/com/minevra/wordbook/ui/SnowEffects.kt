@@ -49,19 +49,22 @@ private class SnowFlake(
 )
 
 /**
- * Clean, subtle 60fps full-screen snowfall overlay rendered over all screens
- * whenever Snow Effects are enabled.
- * Uses PointerEventPass.Initial without consuming events so finger movement
- * gently pushes and swirls nearby falling snowflakes (Claude-style) while
- * leaving all taps, scrolls, and swipes completely unaffected.
+ * Wraps the entire app root so falling snowflakes render over all screens when enabled.
+ * Attaches the non-consuming PointerEventPass.Initial listener to the PARENT Box
+ * (never to the top Canvas sibling), so finger movement gently pushes and swirls
+ * nearby snowflakes while ALL taps, buttons, dialogs, and scrolls pass through 100%.
  */
 @Composable
-fun FullScreenSnowfallOverlay(
+fun FullScreenSnowfallContainer(
     enabled: Boolean,
     isDarkSnowTheme: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
 ) {
-    if (!enabled) return
+    if (!enabled) {
+        Box(modifier = modifier.fillMaxSize(), content = content)
+        return
+    }
 
     val flakes = remember {
         val rng = Random(4207)
@@ -114,7 +117,7 @@ fun FullScreenSnowfallOverlay(
         }
     }
 
-    Canvas(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { sz ->
@@ -145,7 +148,6 @@ fun FullScreenSnowfallOverlay(
                                     val distX = f.xNorm - touchXNorm
                                     val distY = f.yNorm - touchYNorm
                                     val distSq = distX * distX + distY * distY
-                                    // Local swirl around finger + subtle global breeze
                                     val localInfluence = if (distSq < 0.08f) {
                                         (1f - distSq / 0.08f) * 1.15f
                                     } else {
@@ -161,32 +163,37 @@ fun FullScreenSnowfallOverlay(
                 }
             }
     ) {
-        val tick = frameTick
-        if (tick < 0) return@Canvas
+        content()
 
-        val w = size.width
-        val h = size.height
-        val flakeFill = if (isDarkSnowTheme) Color(0xFFEAF3FF) else Color(0xFFFFFFFF)
-        val haloColor = if (isDarkSnowTheme) Color(0xFF93C5FD) else Color(0xFF60A5FA)
+        // Touch-transparent Canvas on top (NO pointerInput!)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val tick = frameTick
+            if (tick < 0) return@Canvas
 
-        for (f in flakes) {
-            val sway = sin(elapsedSec * f.swayFreq + f.phase) * f.swayAmpNorm
-            val cx = ((f.xNorm + sway + 1f) % 1f) * w
-            val cy = f.yNorm * h
-            val r = f.radiusDp.dp.toPx()
+            val w = size.width
+            val h = size.height
+            val flakeFill = if (isDarkSnowTheme) Color(0xFFEAF3FF) else Color(0xFFFFFFFF)
+            val haloColor = if (isDarkSnowTheme) Color(0xFF93C5FD) else Color(0xFF60A5FA)
 
-            if (!isDarkSnowTheme) {
+            for (f in flakes) {
+                val sway = sin(elapsedSec * f.swayFreq + f.phase) * f.swayAmpNorm
+                val cx = ((f.xNorm + sway + 1f) % 1f) * w
+                val cy = f.yNorm * h
+                val r = f.radiusDp.dp.toPx()
+
+                if (!isDarkSnowTheme) {
+                    drawCircle(
+                        color = haloColor.copy(alpha = f.alpha * 0.22f),
+                        radius = r * 1.4f,
+                        center = Offset(cx, cy)
+                    )
+                }
                 drawCircle(
-                    color = haloColor.copy(alpha = f.alpha * 0.22f),
-                    radius = r * 1.4f,
+                    color = flakeFill.copy(alpha = f.alpha),
+                    radius = r,
                     center = Offset(cx, cy)
                 )
             }
-            drawCircle(
-                color = flakeFill.copy(alpha = f.alpha),
-                radius = r,
-                center = Offset(cx, cy)
-            )
         }
     }
 }
