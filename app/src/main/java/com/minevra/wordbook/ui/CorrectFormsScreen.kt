@@ -82,6 +82,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.PracticeSkill
+import com.minevra.wordbook.data.SkillProgressStore
 import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordEntry
@@ -146,8 +148,6 @@ private fun buildCorrectFormsQuestion(entry: WordEntry): CorrectFormsQuestion? {
 fun CorrectFormsFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
-    knownIds: Set<String> = emptySet(),
-    unknownIds: Set<String>,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit = {},
     onMarkUnknown: (String) -> Unit = {},
@@ -159,69 +159,41 @@ fun CorrectFormsFlow(
         allEntries.filter { hasAtLeastTwoForms(it) }
     }
 
-    var activeTitle by remember { mutableStateOf<String?>(null) }
-    var activePool by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
-    var activeQuestions by remember { mutableStateOf<List<CorrectFormsQuestion>>(emptyList()) }
-    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var batchSeed by remember { mutableIntStateOf(0) }
     var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var isUnknownOnly by remember { mutableStateOf(false) }
 
-    if (activeTitle == null) {
-        DeckPoolPickerScreen(
-            title = "Correct Forms",
-            subtitle = "Only words with at least 2 forms are shown",
-            entries = eligibleEntries,
-            tags = tags,
-            unknownIds = unknownIds,
-            onSelectDeck = { title, selectedEntries ->
-                val unknownOnly = title == "Unknown Words"
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = selectedEntries,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    isUnknownOnlyPool = unknownOnly
-                )
-                val built = result.entries.mapNotNull { buildCorrectFormsQuestion(it) }
-                activeTitle = title
-                activePool = selectedEntries
-                isUnknownOnly = unknownOnly
-                activeQuestions = built
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = built.map { it.entry.id }.toSet()
-            },
-            onBack = onBack
+    val deckResult = remember(eligibleEntries.isEmpty(), batchSeed) {
+        val formsKnown = SkillProgressStore.loadKnownIds(context, PracticeSkill.FORMS)
+        val formsUnknown = SkillProgressStore.loadUnknownIds(context, PracticeSkill.FORMS)
+        val result = LearnProgressStore.buildBalancedDeck(
+            pool = eligibleEntries,
+            knownIds = formsKnown,
+            unknownIds = formsUnknown,
+            maxCount = sessionSize,
+            excludeIds = if (batchSeed == 0) emptySet() else lastBatchIds,
+            isUnknownOnlyPool = false
         )
-    } else {
-        CorrectFormsSession(
-            deckTitle = activeTitle.orEmpty(),
-            questions = activeQuestions,
-            fromWrongIds = activeFromWrongIds,
-            onSpeak = onSpeak,
-            onMarkKnown = onMarkKnown,
-            onMarkUnknown = onMarkUnknown,
-            onRestart = {
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = activePool,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    excludeIds = lastBatchIds,
-                    isUnknownOnlyPool = isUnknownOnly
-                )
-                val built = result.entries.mapNotNull { buildCorrectFormsQuestion(it) }
-                activeQuestions = built
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = built.map { it.entry.id }.toSet()
-            },
-            onBackToPicker = {
-                activeTitle = null
-                activeQuestions = emptyList()
-                activeFromWrongIds = emptySet()
-                lastBatchIds = emptySet()
-            }
-        )
+        val built = result.entries.mapNotNull { buildCorrectFormsQuestion(it) }
+        built to result.fromWrongIds
     }
+
+    LaunchedEffect(deckResult.first) {
+        if (deckResult.first.isNotEmpty()) {
+            lastBatchIds = deckResult.first.map { it.entry.id }.toSet()
+        }
+    }
+
+    CorrectFormsSession(
+        deckTitle = "Correct Forms",
+        questions = deckResult.first,
+        fromWrongIds = deckResult.second,
+        sessionSize = sessionSize,
+        onSpeak = onSpeak,
+        onMarkKnown = onMarkKnown,
+        onMarkUnknown = onMarkUnknown,
+        onRestart = { batchSeed++ },
+        onBackToPicker = onBack
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -230,6 +202,7 @@ private fun CorrectFormsSession(
     deckTitle: String,
     questions: List<CorrectFormsQuestion>,
     fromWrongIds: Set<String>,
+    sessionSize: Int,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
@@ -434,14 +407,8 @@ private fun CorrectFormsSession(
                         )
                         Spacer(Modifier.height(6.dp))
                         PrimaryPillButton(
-                            text = "Practice Again",
+                            text = if (sessionSize <= 0) "Next Words" else "Next $sessionSize Words",
                             onClick = onRestart,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        SecondaryPillButton(
-                            text = "Choose Another Deck",
-                            icon = Icons.Rounded.Refresh,
-                            onClick = onBackToPicker,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -757,7 +724,7 @@ private fun CorrectFormsSession(
                     }
                 }
 
-                // Bottom Check Button OR Dynamic Green/Red Feedback Panel
+                // Bottom Check Button OR Dynamic Green/Red Feedback Panel (clean swap prevents layout jump)
                 if (!checked) {
                     Box(
                         modifier = Modifier
@@ -790,16 +757,7 @@ private fun CorrectFormsSession(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                }
-
-                AnimatedVisibility(
-                    visible = checked,
-                    enter = fadeIn(tween(160)) + slideInVertically(
-                        initialOffsetY = { it / 2 },
-                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 460f)
-                    ),
-                    exit = fadeOut(tween(100)) + slideOutVertically(targetOffsetY = { it / 2 })
-                ) {
+                } else {
                     AnswerFeedbackActionPanel(
                         isCorrect = lastCheckAllCorrect,
                         headline = if (lastCheckAllCorrect) "Perfect match!" else "Not quite",

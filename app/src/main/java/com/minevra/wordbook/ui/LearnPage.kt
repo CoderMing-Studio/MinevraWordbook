@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -86,6 +87,8 @@ import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.DictionaryEngine
 import com.minevra.wordbook.data.LearnProgressStore
 import com.minevra.wordbook.data.LearnStatsSnapshot
+import com.minevra.wordbook.data.PracticeSkill
+import com.minevra.wordbook.data.SkillProgressStore
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordEntry
 
@@ -111,6 +114,7 @@ fun LearnPage(
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
     onClearStatus: (String) -> Unit,
+    onRecordSkillResult: (String, PracticeSkill, Boolean) -> Unit = { _, _, _ -> },
     onAddEntries: (List<WordEntry>, String) -> Unit,
     onManualEditWord: (String) -> Unit,
     onSubScreenChanged: (Boolean) -> Unit,
@@ -199,6 +203,7 @@ fun LearnPage(
                 onSpeakWithRate = onSpeakWithRate,
                 onMarkKnown = onMarkKnown,
                 onMarkUnknown = onMarkUnknown,
+                onRecordSkillResult = onRecordSkillResult,
                 onShowToast = onShowToast,
                 onBack = { route = LearnRoute.HUB }
             )
@@ -874,14 +879,26 @@ private fun KnownUnknownScreen(
     onBack: () -> Unit
 ) {
     val c = LocalWordbookColors.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    var selectedSkill by remember { mutableStateOf(PracticeSkill.VOCAB) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var refreshNonce by remember { mutableIntStateOf(0) }
 
-    val knownEntries = remember(entries, knownIds) {
-        entries.filter { it.id in knownIds }
+    val activeKnownIds = remember(selectedSkill, knownIds, refreshNonce) {
+        if (selectedSkill == PracticeSkill.VOCAB) knownIds
+        else SkillProgressStore.loadKnownIds(context, selectedSkill)
     }
-    val unknownEntries = remember(entries, unknownIds) {
-        entries.filter { it.id in unknownIds }
+    val activeUnknownIds = remember(selectedSkill, unknownIds, refreshNonce) {
+        if (selectedSkill == PracticeSkill.VOCAB) unknownIds
+        else SkillProgressStore.loadUnknownIds(context, selectedSkill)
+    }
+
+    val knownEntries = remember(entries, activeKnownIds) {
+        entries.filter { it.id in activeKnownIds }
+    }
+    val unknownEntries = remember(entries, activeUnknownIds) {
+        entries.filter { it.id in activeUnknownIds }
     }
     val shownEntries = if (selectedTab == 0) knownEntries else unknownEntries
 
@@ -894,7 +911,7 @@ private fun KnownUnknownScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 12.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -905,18 +922,49 @@ private fun KnownUnknownScreen(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Known & Unknown",
+                    text = "Mastery",
                     fontFamily = FontFamily.Serif,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Medium,
                     color = c.ink
                 )
                 Text(
-                    text = "${knownEntries.size} known · ${unknownEntries.size} unknown",
+                    text = "${selectedSkill.label} · ${knownEntries.size} known · ${unknownEntries.size} review",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = c.inkMuted
                 )
+            }
+        }
+
+        // 4-category skill selector
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PracticeSkill.entries.forEach { skill ->
+                val active = skill == selectedSkill
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (active) c.accent else c.bgSoft)
+                        .border(1.dp, if (active) c.accent else c.border, CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedSkill = skill
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = skill.label,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (active) c.accentInk else c.inkSecondary
+                    )
+                }
             }
         }
 
@@ -941,7 +989,7 @@ private fun KnownUnknownScreen(
                 modifier = Modifier.weight(1f)
             )
             StatusTabButton(
-                label = "Unknown (${unknownEntries.size})",
+                label = "Review (${unknownEntries.size})",
                 icon = Icons.Rounded.HelpOutline,
                 selected = selectedTab == 1,
                 activeColor = Color(0xFFE05A47),
@@ -968,13 +1016,15 @@ private fun KnownUnknownScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (selectedTab == 0) "No known words yet" else "No unknown words yet",
+                        text = if (selectedTab == 0) "No known ${selectedSkill.label.lowercase()} words yet"
+                        else "No ${selectedSkill.label.lowercase()} review words yet",
                         fontFamily = FontFamily.Serif,
                         fontSize = 20.sp,
-                        color = c.ink
+                        color = c.ink,
+                        textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Practice words in any drill to automatically track Known and Unknown progress.",
+                        text = "Practice ${selectedSkill.label.lowercase()} drills to track your mastery separately from other skills.",
                         fontSize = 13.5.sp,
                         lineHeight = 20.sp,
                         color = c.inkMuted,
@@ -988,7 +1038,7 @@ private fun KnownUnknownScreen(
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(items = shownEntries, key = { it.id }) { entry ->
+                items(items = shownEntries, key = { "${selectedSkill.name}_${it.id}" }) { entry ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1035,11 +1085,21 @@ private fun KnownUnknownScreen(
                             )
                             SmallIconButton(
                                 icon = Icons.Rounded.SwapHoriz,
-                                contentDescription = if (selectedTab == 0) "Move to Unknown" else "Move to Known",
+                                contentDescription = if (selectedTab == 0) "Move to Review" else "Move to Known",
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (selectedTab == 0) onMarkUnknown(entry.id)
-                                    else onMarkKnown(entry.id)
+                                    if (selectedSkill == PracticeSkill.VOCAB) {
+                                        if (selectedTab == 0) onMarkUnknown(entry.id)
+                                        else onMarkKnown(entry.id)
+                                    } else {
+                                        SkillProgressStore.recordSkillResult(
+                                            context = context,
+                                            wordId = entry.id,
+                                            skill = selectedSkill,
+                                            isCorrect = selectedTab != 0
+                                        )
+                                        refreshNonce++
+                                    }
                                 }
                             )
                             SmallIconButton(
@@ -1047,7 +1107,12 @@ private fun KnownUnknownScreen(
                                 contentDescription = "Remove from list",
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onClearStatus(entry.id)
+                                    if (selectedSkill == PracticeSkill.VOCAB) {
+                                        onClearStatus(entry.id)
+                                    } else {
+                                        SkillProgressStore.clearSkillStatus(context, entry.id, selectedSkill)
+                                        refreshNonce++
+                                    }
                                 }
                             )
                         }

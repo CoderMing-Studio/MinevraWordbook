@@ -120,7 +120,15 @@ class WordbookStorage(context: Context) {
     fun loadThemeId(defaultDark: Boolean): String {
         val saved = prefs.getString(KEY_THEME_ID, null)
         if (!saved.isNullOrBlank()) return saved
-        return if (loadDarkTheme(defaultDark)) "dark" else "warm_paper"
+        if (prefs.contains(KEY_DARK_THEME)) {
+            return if (loadDarkTheme(defaultDark)) "dark" else "warm_paper"
+        }
+        val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
+        val isWinter = month == java.util.Calendar.DECEMBER ||
+            month == java.util.Calendar.JANUARY ||
+            month == java.util.Calendar.FEBRUARY
+        if (isWinter) return "winter_night"
+        return if (defaultDark) "dark" else "warm_paper"
     }
 
     fun saveThemeId(themeId: String, isDark: Boolean) {

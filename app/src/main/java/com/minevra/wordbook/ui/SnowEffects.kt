@@ -38,6 +38,8 @@ import kotlin.random.Random
 private class SnowFlake(
     var xNorm: Float,
     var yNorm: Float,
+    var vxNorm: Float = 0f,
+    var vyNorm: Float = 0f,
     val radiusDp: Float,
     val speedNorm: Float,
     val swayAmpNorm: Float,
@@ -48,7 +50,10 @@ private class SnowFlake(
 
 /**
  * Clean, subtle 60fps full-screen snowfall overlay rendered over all screens
- * whenever Snow Effects are enabled. Does not intercept touch events.
+ * whenever Snow Effects are enabled.
+ * Uses PointerEventPass.Initial without consuming events so finger movement
+ * gently pushes and swirls nearby falling snowflakes (Claude-style) while
+ * leaving all taps, scrolls, and swipes completely unaffected.
  */
 @Composable
 fun FullScreenSnowfallOverlay(
@@ -60,23 +65,25 @@ fun FullScreenSnowfallOverlay(
 
     val flakes = remember {
         val rng = Random(4207)
-        List(44) {
+        List(48) {
             val depth = rng.nextFloat() // 0 = far, 1 = close
             SnowFlake(
                 xNorm = rng.nextFloat(),
                 yNorm = rng.nextFloat(),
-                radiusDp = 1.0f + depth * 1.6f,
-                speedNorm = 0.035f + depth * 0.075f,
-                swayAmpNorm = 0.005f + rng.nextFloat() * 0.012f,
-                swayFreq = 0.6f + rng.nextFloat() * 1.2f,
+                radiusDp = 0.72f + depth * 1.10f,
+                speedNorm = 0.032f + depth * 0.068f,
+                swayAmpNorm = 0.004f + rng.nextFloat() * 0.010f,
+                swayFreq = 0.6f + rng.nextFloat() * 1.1f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
-                alpha = 0.30f + depth * 0.50f
+                alpha = 0.28f + depth * 0.52f
             )
         }
     }
 
     var frameTick by remember { mutableIntStateOf(0) }
     var elapsedSec by remember { mutableStateOf(0f) }
+    var overlayW by remember { mutableStateOf(1f) }
+    var overlayH by remember { mutableStateOf(1f) }
 
     LaunchedEffect(enabled) {
         var lastNanos = 0L
@@ -86,10 +93,18 @@ fun FullScreenSnowfallOverlay(
                     val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                     elapsedSec += dt
                     for (f in flakes) {
-                        f.yNorm += f.speedNorm * dt
+                        f.xNorm = (f.xNorm + f.vxNorm * dt + 1f) % 1f
+                        f.yNorm += (f.speedNorm + f.vyNorm) * dt
+                        // Smooth air drag back to natural fall
+                        f.vxNorm *= 0.92f
+                        f.vyNorm *= 0.92f
                         if (f.yNorm > 1.04f) {
                             f.yNorm = -0.04f
                             f.xNorm = (f.xNorm + 0.37f) % 1f
+                            f.vxNorm = 0f
+                            f.vyNorm = 0f
+                        } else if (f.yNorm < -0.08f) {
+                            f.yNorm = -0.04f
                         }
                     }
                     frameTick++
@@ -99,7 +114,53 @@ fun FullScreenSnowfallOverlay(
         }
     }
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { sz ->
+                overlayW = sz.width.toFloat().coerceAtLeast(1f)
+                overlayH = sz.height.toFloat().coerceAtLeast(1f)
+            }
+            .pointerInput(enabled) {
+                awaitPointerEventScope {
+                    var lastPos: Offset? = null
+                    while (true) {
+                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        val active = event.changes.firstOrNull { it.pressed }
+                        if (active == null) {
+                            lastPos = null
+                            continue
+                        }
+                        val pos = active.position
+                        val prev = lastPos
+                        if (prev != null) {
+                            val dx = pos.x - prev.x
+                            val dy = pos.y - prev.y
+                            if (abs(dx) > 0.5f || abs(dy) > 0.5f) {
+                                val touchXNorm = pos.x / overlayW
+                                val touchYNorm = pos.y / overlayH
+                                val velX = (dx / overlayW) * 10.5f
+                                val velY = (dy / overlayH) * 6.5f
+                                for (f in flakes) {
+                                    val distX = f.xNorm - touchXNorm
+                                    val distY = f.yNorm - touchYNorm
+                                    val distSq = distX * distX + distY * distY
+                                    // Local swirl around finger + subtle global breeze
+                                    val localInfluence = if (distSq < 0.08f) {
+                                        (1f - distSq / 0.08f) * 1.15f
+                                    } else {
+                                        0.16f
+                                    }
+                                    f.vxNorm = (f.vxNorm + velX * localInfluence).coerceIn(-0.65f, 0.65f)
+                                    f.vyNorm = (f.vyNorm + velY * localInfluence * 0.5f).coerceIn(-0.35f, 0.45f)
+                                }
+                            }
+                        }
+                        lastPos = pos
+                    }
+                }
+            }
+    ) {
         val tick = frameTick
         if (tick < 0) return@Canvas
 
@@ -116,8 +177,8 @@ fun FullScreenSnowfallOverlay(
 
             if (!isDarkSnowTheme) {
                 drawCircle(
-                    color = haloColor.copy(alpha = f.alpha * 0.25f),
-                    radius = r * 1.45f,
+                    color = haloColor.copy(alpha = f.alpha * 0.22f),
+                    radius = r * 1.4f,
                     center = Offset(cx, cy)
                 )
             }

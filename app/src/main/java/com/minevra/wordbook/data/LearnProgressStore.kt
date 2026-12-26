@@ -238,6 +238,9 @@ object LearnProgressStore {
         awardActivity(context, xpDelta = bonusXp, reviewDelta = 0)
     }
 
+    fun recordActivityOnly(context: Context, xpDelta: Int, reviewDelta: Int): Pair<Boolean, Int> =
+        awardActivity(context, xpDelta = xpDelta, reviewDelta = reviewDelta)
+
     private fun awardActivity(
         context: Context,
         xpDelta: Int,
@@ -441,4 +444,78 @@ data class ReviewOutcome(
     val streakJustExtended: Boolean,
     val newStreakDays: Int
 )
+
+enum class PracticeSkill(val key: String, val label: String) {
+    VOCAB("vocab", "Vocabulary"),
+    FORMS("forms", "Forms"),
+    LISTENING("listening", "Listening"),
+    SPELLING("spelling", "Spelling")
+}
+
+object SkillProgressStore {
+    private const val PREF_NAME = "minevra_wordbook_prefs"
+
+    private fun knownKey(skill: PracticeSkill): String = "learn_skill_known_${skill.key}_v1"
+    private fun unknownKey(skill: PracticeSkill): String = "learn_skill_unknown_${skill.key}_v1"
+
+    fun loadKnownIds(context: Context, skill: PracticeSkill): Set<String> {
+        if (skill == PracticeSkill.VOCAB) return LearnProgressStore.loadKnownIds(context)
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet(knownKey(skill), emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun loadUnknownIds(context: Context, skill: PracticeSkill): Set<String> {
+        if (skill == PracticeSkill.VOCAB) return LearnProgressStore.loadUnknownIds(context)
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet(unknownKey(skill), emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun recordSkillResult(
+        context: Context,
+        entryId: String,
+        skill: PracticeSkill,
+        isCorrect: Boolean
+    ): ReviewOutcome {
+        if (skill == PracticeSkill.VOCAB) {
+            return LearnProgressStore.recordReviewWithOutcome(context, entryId, isCorrect)
+        }
+        // Update ONLY this skill's known/unknown sets (do NOT overwrite Vocabulary known/unknown!)
+        val prevKnown = loadKnownIds(context, skill)
+        val prevUnknown = loadUnknownIds(context, skill)
+        val nextKnown = if (isCorrect) prevKnown + entryId else prevKnown - entryId
+        val nextUnknown = if (isCorrect) prevUnknown - entryId else prevUnknown + entryId
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(knownKey(skill), nextKnown)
+            .putStringSet(unknownKey(skill), nextUnknown)
+            .apply()
+
+        // Still award XP, daily review count, and daily streak progress
+        val (justExtended, streakDays) = LearnProgressStore.recordActivityOnly(
+            context = context,
+            xpDelta = if (isCorrect) 10 else 2,
+            reviewDelta = 1
+        )
+        return ReviewOutcome(
+            knownIds = LearnProgressStore.loadKnownIds(context),
+            unknownIds = LearnProgressStore.loadUnknownIds(context),
+            streakJustExtended = justExtended,
+            newStreakDays = streakDays
+        )
+    }
+
+    fun clearSkillStatus(context: Context, entryId: String, skill: PracticeSkill) {
+        if (skill == PracticeSkill.VOCAB) {
+            LearnProgressStore.clearStatus(context, entryId)
+            return
+        }
+        val nextKnown = loadKnownIds(context, skill) - entryId
+        val nextUnknown = loadUnknownIds(context, skill) - entryId
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(knownKey(skill), nextKnown)
+            .putStringSet(unknownKey(skill), nextUnknown)
+            .apply()
+    }
+}
 

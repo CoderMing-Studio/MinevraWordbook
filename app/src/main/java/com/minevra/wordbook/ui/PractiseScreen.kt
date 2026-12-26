@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.PracticeSkill
+import com.minevra.wordbook.data.SkillProgressStore
 import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordData
@@ -110,6 +112,9 @@ fun PractiseScreen(
     onSpeakWithRate: (String, Float) -> Unit = { t, _ -> onSpeak(t) },
     onMarkKnown: (String) -> Unit = {},
     onMarkUnknown: (String) -> Unit = {},
+    onRecordSkillResult: (String, PracticeSkill, Boolean) -> Unit = { id, _, ok ->
+        if (ok) onMarkKnown(id) else onMarkUnknown(id)
+    },
     onShowToast: (String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -168,33 +173,27 @@ fun PractiseScreen(
             PractiseRoute.CORRECT_FORMS -> CorrectFormsFlow(
                 allEntries = entries,
                 tags = tags,
-                knownIds = knownIds,
-                unknownIds = unknownIds,
                 onSpeak = onSpeak,
-                onMarkKnown = onMarkKnown,
-                onMarkUnknown = onMarkUnknown,
+                onMarkKnown = { id -> onRecordSkillResult(id, PracticeSkill.FORMS, true) },
+                onMarkUnknown = { id -> onRecordSkillResult(id, PracticeSkill.FORMS, false) },
                 onBack = { route = PractiseRoute.HUB }
             )
 
             PractiseRoute.LISTENING -> ListeningPracticeFlow(
                 allEntries = entries,
                 tags = tags,
-                knownIds = knownIds,
-                unknownIds = unknownIds,
                 onSpeakWithRate = onSpeakWithRate,
-                onMarkKnown = onMarkKnown,
-                onMarkUnknown = onMarkUnknown,
+                onMarkKnown = { id -> onRecordSkillResult(id, PracticeSkill.LISTENING, true) },
+                onMarkUnknown = { id -> onRecordSkillResult(id, PracticeSkill.LISTENING, false) },
                 onBack = { route = PractiseRoute.HUB }
             )
 
             PractiseRoute.SPELLING -> SpellingPracticeFlow(
                 allEntries = entries,
                 tags = tags,
-                knownIds = knownIds,
-                unknownIds = unknownIds,
                 onSpeak = onSpeak,
-                onMarkKnown = onMarkKnown,
-                onMarkUnknown = onMarkUnknown,
+                onMarkKnown = { id -> onRecordSkillResult(id, PracticeSkill.SPELLING, true) },
+                onMarkUnknown = { id -> onRecordSkillResult(id, PracticeSkill.SPELLING, false) },
                 onBack = { route = PractiseRoute.HUB }
             )
         }
@@ -658,69 +657,39 @@ private fun FillingBlanksFlow(
         allEntries.filter { it.example.isNotBlank() }
     }
 
-    var activeTitle by remember { mutableStateOf<String?>(null) }
-    var activePool by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
-    var activeQuestions by remember { mutableStateOf<List<FillBlankQuestion>>(emptyList()) }
-    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var batchSeed by remember { mutableIntStateOf(0) }
     var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var isUnknownOnly by remember { mutableStateOf(false) }
 
-    if (activeTitle == null) {
-        DeckPoolPickerScreen(
-            title = "Filling Blanks",
-            subtitle = "Only words with example sentences are shown",
-            entries = entriesWithExamples,
-            tags = tags,
+    val deckResult = remember(entriesWithExamples.isEmpty(), batchSeed) {
+        val result = LearnProgressStore.buildBalancedDeck(
+            pool = entriesWithExamples,
+            knownIds = knownIds,
             unknownIds = unknownIds,
-            onSelectDeck = { title, selectedEntries ->
-                val unknownOnly = title == "Unknown Words"
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = selectedEntries,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    isUnknownOnlyPool = unknownOnly
-                )
-                val built = result.entries.mapNotNull { buildFillBlankQuestion(it, allEntries) }
-                activeTitle = title
-                activePool = selectedEntries
-                isUnknownOnly = unknownOnly
-                activeQuestions = built
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = built.map { it.entry.id }.toSet()
-            },
-            onBack = onBack
+            maxCount = sessionSize,
+            excludeIds = if (batchSeed == 0) emptySet() else lastBatchIds,
+            isUnknownOnlyPool = false
         )
-    } else {
-        FillingBlanksSession(
-            deckTitle = activeTitle.orEmpty(),
-            questions = activeQuestions,
-            fromWrongIds = activeFromWrongIds,
-            onSpeak = onSpeak,
-            onMarkKnown = onMarkKnown,
-            onMarkUnknown = onMarkUnknown,
-            onRestart = {
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = activePool,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    excludeIds = lastBatchIds,
-                    isUnknownOnlyPool = isUnknownOnly
-                )
-                val built = result.entries.mapNotNull { buildFillBlankQuestion(it, allEntries) }
-                activeQuestions = built
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = built.map { it.entry.id }.toSet()
-            },
-            onBackToPicker = {
-                activeTitle = null
-                activeQuestions = emptyList()
-                activeFromWrongIds = emptySet()
-                lastBatchIds = emptySet()
-            }
-        )
+        val built = result.entries.mapNotNull { buildFillBlankQuestion(it, allEntries) }
+        built to result.fromWrongIds
     }
+
+    LaunchedEffect(deckResult.first) {
+        if (deckResult.first.isNotEmpty()) {
+            lastBatchIds = deckResult.first.map { it.entry.id }.toSet()
+        }
+    }
+
+    FillingBlanksSession(
+        deckTitle = "Filling Blanks",
+        questions = deckResult.first,
+        fromWrongIds = deckResult.second,
+        sessionSize = sessionSize,
+        onSpeak = onSpeak,
+        onMarkKnown = onMarkKnown,
+        onMarkUnknown = onMarkUnknown,
+        onRestart = { batchSeed++ },
+        onBackToPicker = onBack
+    )
 }
 
 @Composable
@@ -728,6 +697,7 @@ private fun FillingBlanksSession(
     deckTitle: String,
     questions: List<FillBlankQuestion>,
     fromWrongIds: Set<String>,
+    sessionSize: Int,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
@@ -915,14 +885,8 @@ private fun FillingBlanksSession(
                     )
                     Spacer(Modifier.height(6.dp))
                     PrimaryPillButton(
-                        text = "Practice Again",
+                        text = if (sessionSize <= 0) "Next Words" else "Next $sessionSize Words",
                         onClick = onRestart,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    SecondaryPillButton(
-                        text = "Choose Another Deck",
-                        icon = Icons.Rounded.Refresh,
-                        onClick = onBackToPicker,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1001,8 +965,8 @@ private fun FillingBlanksSession(
                     ) {
                         val blankDisplay = if (qAnswered) q.correctAnswer else "________"
                         val blankColor = when {
-                            !qAnswered -> Color(0xFF0096C7)
-                            qCorrect -> Color(0xFF2E9E44)
+                            !qAnswered -> Color(0xFF9B5DE5)
+                            qCorrect -> Color(0xFF9B5DE5)
                             else -> Color(0xFFE05A47)
                         }
                         val annotated = buildAnnotatedString {

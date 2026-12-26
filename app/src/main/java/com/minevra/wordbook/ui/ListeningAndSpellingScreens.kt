@@ -62,11 +62,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.PracticeSkill
+import com.minevra.wordbook.data.SkillProgressStore
 import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TagItem
 import com.minevra.wordbook.data.WordData
 import com.minevra.wordbook.data.WordEntry
 import kotlin.random.Random
+
+private fun normalizeSpelling(text: String): String =
+    text.trim().lowercase().replace(Regex("[\\s-]+"), "")
 
 /* ===================== LISTENING PRACTICE (MIXED CHOICE + TYPING) ===================== */
 
@@ -138,8 +143,6 @@ private fun buildListeningQuestions(
 fun ListeningPracticeFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
-    knownIds: Set<String> = emptySet(),
-    unknownIds: Set<String>,
     onSpeakWithRate: (String, Float) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
@@ -148,72 +151,51 @@ fun ListeningPracticeFlow(
     val context = LocalContext.current
     val sessionSize = remember { LearnProgressStore.loadSessionSize(context) }
 
-    var activeTitle by remember { mutableStateOf<String?>(null) }
-    var activePool by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
-    var activeQuestions by remember { mutableStateOf<List<ListeningQuestion>>(emptyList()) }
-    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var isUnknownOnly by remember { mutableStateOf(false) }
-
-    if (activeTitle == null) {
-        DeckPoolPickerScreen(
-            title = "Listening",
-            subtitle = "Mixed mode: listen & choose + listen & type",
-            entries = allEntries,
-            tags = tags,
+    fun buildBatch(excludeIds: Set<String> = emptySet()): Triple<List<ListeningQuestion>, Set<String>, Set<String>> {
+        val knownIds = SkillProgressStore.loadKnownIds(context, PracticeSkill.LISTENING)
+        val unknownIds = SkillProgressStore.loadUnknownIds(context, PracticeSkill.LISTENING)
+        val result = LearnProgressStore.buildBalancedDeck(
+            pool = allEntries,
+            knownIds = knownIds,
             unknownIds = unknownIds,
-            onSelectDeck = { title, list ->
-                val unknownOnly = title == "Unknown Words"
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = list,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    isUnknownOnlyPool = unknownOnly
-                )
-                activeTitle = title
-                activePool = list
-                isUnknownOnly = unknownOnly
-                activeQuestions = buildListeningQuestions(result.entries, allEntries)
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = result.entries.map { it.id }.toSet()
-            },
-            onBack = onBack
+            maxCount = sessionSize,
+            excludeIds = excludeIds,
+            isUnknownOnlyPool = false
         )
-    } else {
-        ListeningSessionScreen(
-            deckTitle = activeTitle.orEmpty(),
-            questions = activeQuestions,
-            fromWrongIds = activeFromWrongIds,
-            onSpeakWithRate = onSpeakWithRate,
-            onMarkKnown = onMarkKnown,
-            onMarkUnknown = onMarkUnknown,
-            onRestart = {
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = activePool,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    excludeIds = lastBatchIds,
-                    isUnknownOnlyPool = isUnknownOnly
-                )
-                activeQuestions = buildListeningQuestions(result.entries, allEntries)
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = result.entries.map { it.id }.toSet()
-            },
-            onBackToPicker = {
-                activeTitle = null
-                activeQuestions = emptyList()
-                activeFromWrongIds = emptySet()
-                lastBatchIds = emptySet()
-            }
+        return Triple(
+            buildListeningQuestions(result.entries, allEntries),
+            result.fromWrongIds,
+            result.entries.map { it.id }.toSet()
         )
     }
+
+    val initial = remember(allEntries) { buildBatch() }
+    var activeQuestions by remember(allEntries) { mutableStateOf(initial.first) }
+    var activeFromWrongIds by remember(allEntries) { mutableStateOf(initial.second) }
+    var lastBatchIds by remember(allEntries) { mutableStateOf(initial.third) }
+
+    ListeningSessionScreen(
+        deckTitle = "Listening",
+        sessionSize = sessionSize,
+        questions = activeQuestions,
+        fromWrongIds = activeFromWrongIds,
+        onSpeakWithRate = onSpeakWithRate,
+        onMarkKnown = onMarkKnown,
+        onMarkUnknown = onMarkUnknown,
+        onRestart = {
+            val next = buildBatch(excludeIds = lastBatchIds)
+            activeQuestions = next.first
+            activeFromWrongIds = next.second
+            lastBatchIds = next.third
+        },
+        onBackToPicker = onBack
+    )
 }
 
 @Composable
 private fun ListeningSessionScreen(
     deckTitle: String,
+    sessionSize: Int,
     questions: List<ListeningQuestion>,
     fromWrongIds: Set<String>,
     onSpeakWithRate: (String, Float) -> Unit,
@@ -229,11 +211,12 @@ private fun ListeningSessionScreen(
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
     var score by remember(questions) { mutableIntStateOf(0) }
     var comboCount by remember(questions) { mutableIntStateOf(0) }
-    var speechRate by remember { mutableStateOf(0.95f) }
+    var speechRate by remember { mutableStateOf(0.82f) }
     var typedInput by remember(questions, currentIndex) { mutableStateOf("") }
     var pickedOption by remember(questions, currentIndex) { mutableStateOf<String?>(null) }
     var checked by remember(questions, currentIndex) { mutableStateOf(false) }
     var isCorrect by remember(questions, currentIndex) { mutableStateOf(false) }
+    var spacingCorrected by remember(questions, currentIndex) { mutableStateOf(false) }
 
     val currentQ = questions.getOrNull(currentIndex)
 
@@ -327,8 +310,8 @@ private fun ListeningSessionScreen(
             PracticeCompleteCard(
                 title = "Listening Complete!",
                 summary = "You got $score out of ${questions.size} words right.",
-                onRestart = onRestart,
-                onBackToPicker = onBackToPicker
+                sessionSize = sessionSize,
+                onRestart = onRestart
             )
         } else {
             Column(
@@ -357,7 +340,7 @@ private fun ListeningSessionScreen(
                     }
                 }
 
-                // Clear Audio Replay Card + Speed Selector
+                // Clear Audio Replay Card + Slow / Normal Selector + Hear in Sentence
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -393,11 +376,11 @@ private fun ListeningSessionScreen(
                         color = c.inkMuted
                     )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        listOf(0.70f to "0.7x", 0.90f to "0.9x", 1.0f to "1.0x", 1.2f to "1.2x").forEach { (r, lbl) ->
-                            val active = kotlin.math.abs(speechRate - r) < 0.04f
+                        listOf(0.60f to "Slow", 0.82f to "Normal").forEach { (r, lbl) ->
+                            val active = kotlin.math.abs(speechRate - r) < 0.05f
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -408,16 +391,43 @@ private fun ListeningSessionScreen(
                                         speechRate = r
                                         onSpeakWithRate(currentQ.entry.displayHeadword, r)
                                     }
-                                    .padding(horizontal = 11.dp, vertical = 5.dp)
+                                    .padding(horizontal = 16.dp, vertical = 7.dp)
                             ) {
                                 Text(
                                     text = lbl,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (active) c.accentInk else c.inkSecondary
                                 )
                             }
+                        }
+                    }
+                    if (currentQ.entry.example.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.bgSoft)
+                                .border(1.dp, c.border, CircleShape)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSpeakWithRate(currentQ.entry.example, speechRate)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VolumeUp,
+                                contentDescription = "Hear in Sentence",
+                                tint = c.inkSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Hear in Sentence",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = c.inkSecondary
+                            )
                         }
                     }
                 }
@@ -515,7 +525,19 @@ private fun ListeningSessionScreen(
                 }
             }
 
-            if (currentQ.isTyping && !checked) {
+            if (checked) {
+                AnswerFeedbackActionPanel(
+                    isCorrect = isCorrect,
+                    headline = if (isCorrect) "Correct! +10 XP" else "Not quite",
+                    detail = when {
+                        isCorrect && spacingCorrected -> "Auto-corrected spacing: ${currentQ.entry.displayHeadword}"
+                        isCorrect -> currentQ.entry.primaryMeaning.ifBlank { currentQ.entry.displayHeadword }
+                        else -> "Answer: ${currentQ.entry.displayHeadword}"
+                    },
+                    buttonText = if (currentIndex == questions.lastIndex) "Finish" else "Next Word",
+                    onButtonClick = { currentIndex++ }
+                )
+            } else if (currentQ.isTyping) {
                 ThemeQwertyKeyboard(
                     highlightedChars = currentQ.entry.displayHeadword.lowercase().toSet(),
                     onChar = { ch -> if (typedInput.length < 32) typedInput += ch },
@@ -523,8 +545,13 @@ private fun ListeningSessionScreen(
                     onSpace = { if (typedInput.isNotEmpty() && !typedInput.endsWith(' ')) typedInput += ' ' },
                     submitEnabled = typedInput.trim().isNotEmpty(),
                     onSubmit = {
-                        val ok = typedInput.trim().equals(currentQ.entry.displayHeadword.trim(), ignoreCase = true)
+                        val expected = currentQ.entry.displayHeadword.trim()
+                        val exact = typedInput.trim().equals(expected, ignoreCase = true)
+                        val normalized = !exact && normalizeSpelling(typedInput) == normalizeSpelling(expected)
+                        val ok = exact || normalized
                         isCorrect = ok
+                        spacingCorrected = normalized
+                        if (normalized) typedInput = expected
                         checked = true
                         if (ok) {
                             SoundEffectsManager.playCorrect(context)
@@ -539,21 +566,6 @@ private fun ListeningSessionScreen(
                     }
                 )
             }
-
-            AnimatedVisibility(
-                visible = checked,
-                enter = fadeIn(tween(150)) + slideInVertically(initialOffsetY = { it / 2 }),
-                exit = fadeOut(tween(100)) + slideOutVertically(targetOffsetY = { it / 2 })
-            ) {
-                AnswerFeedbackActionPanel(
-                    isCorrect = isCorrect,
-                    headline = if (isCorrect) "Correct! +10 XP" else "Not quite",
-                    detail = if (isCorrect) currentQ.entry.primaryMeaning.ifBlank { currentQ.entry.displayHeadword }
-                    else "Answer: ${currentQ.entry.displayHeadword}",
-                    buttonText = if (currentIndex == questions.lastIndex) "Finish" else "Next Word",
-                    onButtonClick = { currentIndex++ }
-                )
-            }
         }
     }
 }
@@ -564,8 +576,6 @@ private fun ListeningSessionScreen(
 fun SpellingPracticeFlow(
     allEntries: List<WordEntry>,
     tags: List<TagItem>,
-    knownIds: Set<String> = emptySet(),
-    unknownIds: Set<String>,
     onSpeak: (String) -> Unit,
     onMarkKnown: (String) -> Unit,
     onMarkUnknown: (String) -> Unit,
@@ -575,72 +585,51 @@ fun SpellingPracticeFlow(
     val sessionSize = remember { LearnProgressStore.loadSessionSize(context) }
     val eligible = remember(allEntries) { allEntries.filter { it.primaryMeaning.isNotBlank() } }
 
-    var activeTitle by remember { mutableStateOf<String?>(null) }
-    var activePool by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
-    var activeWords by remember { mutableStateOf<List<WordEntry>>(emptyList()) }
-    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var isUnknownOnly by remember { mutableStateOf(false) }
-
-    if (activeTitle == null) {
-        DeckPoolPickerScreen(
-            title = "Spelling",
-            subtitle = "See the meaning and spell the word",
-            entries = eligible,
-            tags = tags,
+    fun buildBatch(excludeIds: Set<String> = emptySet()): Triple<List<WordEntry>, Set<String>, Set<String>> {
+        val knownIds = SkillProgressStore.loadKnownIds(context, PracticeSkill.SPELLING)
+        val unknownIds = SkillProgressStore.loadUnknownIds(context, PracticeSkill.SPELLING)
+        val result = LearnProgressStore.buildBalancedDeck(
+            pool = eligible,
+            knownIds = knownIds,
             unknownIds = unknownIds,
-            onSelectDeck = { title, list ->
-                val unknownOnly = title == "Unknown Words"
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = list,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    isUnknownOnlyPool = unknownOnly
-                )
-                activeTitle = title
-                activePool = list
-                isUnknownOnly = unknownOnly
-                activeWords = result.entries
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = result.entries.map { it.id }.toSet()
-            },
-            onBack = onBack
+            maxCount = sessionSize,
+            excludeIds = excludeIds,
+            isUnknownOnlyPool = false
         )
-    } else {
-        SpellingSessionScreen(
-            deckTitle = activeTitle.orEmpty(),
-            words = activeWords,
-            fromWrongIds = activeFromWrongIds,
-            onSpeak = onSpeak,
-            onMarkKnown = onMarkKnown,
-            onMarkUnknown = onMarkUnknown,
-            onRestart = {
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = activePool,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    excludeIds = lastBatchIds,
-                    isUnknownOnlyPool = isUnknownOnly
-                )
-                activeWords = result.entries
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = result.entries.map { it.id }.toSet()
-            },
-            onBackToPicker = {
-                activeTitle = null
-                activeWords = emptyList()
-                activeFromWrongIds = emptySet()
-                lastBatchIds = emptySet()
-            }
+        return Triple(
+            result.entries,
+            result.fromWrongIds,
+            result.entries.map { it.id }.toSet()
         )
     }
+
+    val initial = remember(eligible) { buildBatch() }
+    var activeWords by remember(eligible) { mutableStateOf(initial.first) }
+    var activeFromWrongIds by remember(eligible) { mutableStateOf(initial.second) }
+    var lastBatchIds by remember(eligible) { mutableStateOf(initial.third) }
+
+    SpellingSessionScreen(
+        deckTitle = "Spelling",
+        sessionSize = sessionSize,
+        words = activeWords,
+        fromWrongIds = activeFromWrongIds,
+        onSpeak = onSpeak,
+        onMarkKnown = onMarkKnown,
+        onMarkUnknown = onMarkUnknown,
+        onRestart = {
+            val next = buildBatch(excludeIds = lastBatchIds)
+            activeWords = next.first
+            activeFromWrongIds = next.second
+            lastBatchIds = next.third
+        },
+        onBackToPicker = onBack
+    )
 }
 
 @Composable
 private fun SpellingSessionScreen(
     deckTitle: String,
+    sessionSize: Int,
     words: List<WordEntry>,
     fromWrongIds: Set<String>,
     onSpeak: (String) -> Unit,
@@ -659,6 +648,7 @@ private fun SpellingSessionScreen(
     var typedInput by remember(words, currentIndex) { mutableStateOf("") }
     var checked by remember(words, currentIndex) { mutableStateOf(false) }
     var isCorrect by remember(words, currentIndex) { mutableStateOf(false) }
+    var spacingCorrected by remember(words, currentIndex) { mutableStateOf(false) }
     var revealedHintCount by remember(words, currentIndex) { mutableIntStateOf(0) }
 
     val currentWord = words.getOrNull(currentIndex)
@@ -745,8 +735,8 @@ private fun SpellingSessionScreen(
             PracticeCompleteCard(
                 title = "Spelling Complete!",
                 summary = "You spelled $score out of ${words.size} words correctly.",
-                onRestart = onRestart,
-                onBackToPicker = onBackToPicker
+                sessionSize = sessionSize,
+                onRestart = onRestart
             )
         } else {
             val expected = currentWord.displayHeadword.trim()
@@ -880,8 +870,12 @@ private fun SpellingSessionScreen(
                     onSpace = { if (typedInput.isNotEmpty() && !typedInput.endsWith(' ')) typedInput += ' ' },
                     submitEnabled = typedInput.trim().isNotEmpty(),
                     onSubmit = {
-                        val ok = typedInput.trim().equals(expected, ignoreCase = true)
+                        val exact = typedInput.trim().equals(expected, ignoreCase = true)
+                        val normalized = !exact && normalizeSpelling(typedInput) == normalizeSpelling(expected)
+                        val ok = exact || normalized
                         isCorrect = ok
+                        spacingCorrected = normalized
+                        if (normalized) typedInput = expected
                         checked = true
                         if (ok) {
                             SoundEffectsManager.playCorrect(context)
@@ -895,17 +889,15 @@ private fun SpellingSessionScreen(
                         }
                     }
                 )
-            }
-
-            AnimatedVisibility(
-                visible = checked,
-                enter = fadeIn(tween(150)) + slideInVertically(initialOffsetY = { it / 2 }),
-                exit = fadeOut(tween(100)) + slideOutVertically(targetOffsetY = { it / 2 })
-            ) {
+            } else {
                 AnswerFeedbackActionPanel(
                     isCorrect = isCorrect,
                     headline = if (isCorrect) "Correct! +10 XP" else "Not quite",
-                    detail = if (isCorrect) "Spelled $expected perfectly" else "Correct spelling: $expected",
+                    detail = when {
+                        isCorrect && spacingCorrected -> "Auto-corrected spacing: $expected"
+                        isCorrect -> "Spelled $expected perfectly"
+                        else -> "Correct spelling: $expected"
+                    },
                     buttonText = if (currentIndex == words.lastIndex) "Finish" else "Next Word",
                     onButtonClick = { currentIndex++ }
                 )
@@ -918,8 +910,8 @@ private fun SpellingSessionScreen(
 private fun PracticeCompleteCard(
     title: String,
     summary: String,
-    onRestart: () -> Unit,
-    onBackToPicker: () -> Unit
+    sessionSize: Int = 0,
+    onRestart: () -> Unit
 ) {
     val c = LocalWordbookColors.current
     Box(
@@ -965,14 +957,8 @@ private fun PracticeCompleteCard(
             )
             Spacer(Modifier.height(6.dp))
             PrimaryPillButton(
-                text = "Practice Again",
+                text = if (sessionSize > 0) "Next $sessionSize Words" else "Next Words",
                 onClick = onRestart,
-                modifier = Modifier.fillMaxWidth()
-            )
-            SecondaryPillButton(
-                text = "Choose Another Deck",
-                icon = Icons.Rounded.Refresh,
-                onClick = onBackToPicker,
                 modifier = Modifier.fillMaxWidth()
             )
         }

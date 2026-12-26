@@ -114,6 +114,46 @@ internal fun WrongWordReviewBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
+internal fun highlightWordInSentence(
+    sentence: String,
+    entry: WordEntry,
+    highlightColor: Color = Color(0xFF9B5DE5)
+): androidx.compose.ui.text.AnnotatedString {
+    val forms = remember(entry) {
+        com.minevra.wordbook.data.WordFamilyMatcher.collectEntryFormKeys(entry)
+            .filter { it.length >= 2 }
+            .sortedByDescending { it.length }
+    }
+    if (forms.isEmpty() || sentence.isBlank()) {
+        return androidx.compose.ui.text.AnnotatedString(sentence)
+    }
+    val pattern = remember(forms) {
+        val joined = forms.joinToString("|") { Regex.escape(it) }
+        Regex("\\b($joined)\\b", RegexOption.IGNORE_CASE)
+    }
+    return androidx.compose.ui.text.buildAnnotatedString {
+        var lastIdx = 0
+        for (match in pattern.findAll(sentence)) {
+            if (match.range.first > lastIdx) {
+                append(sentence.substring(lastIdx, match.range.first))
+            }
+            pushStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    color = highlightColor,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+            append(match.value)
+            pop()
+            lastIdx = match.range.last + 1
+        }
+        if (lastIdx < sentence.length) {
+            append(sentence.substring(lastIdx))
+        }
+    }
+}
+
+@Composable
 fun DynamicCardsScreen(
     entries: List<WordEntry>,
     tags: List<TagItem>,
@@ -126,69 +166,37 @@ fun DynamicCardsScreen(
 ) {
     val context = LocalContext.current
     val sessionSize = remember { LearnProgressStore.loadSessionSize(context) }
-    var selectedPool by remember { mutableStateOf<List<WordEntry>?>(null) }
-    var activeDeck by remember { mutableStateOf<List<WordEntry>?>(null) }
-    var activeFromWrongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var batchSeed by remember { mutableIntStateOf(0) }
     var lastBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var activeDeckTitle by remember { mutableStateOf("") }
-    var isUnknownOnly by remember { mutableStateOf(false) }
 
-    if (activeDeck == null) {
-        DeckPoolPickerScreen(
-            title = "Dynamic Cards",
-            subtitle = if (sessionSize <= 0) "All words · Balanced mix" else "Up to $sessionSize words · 25% wrong, 75% new",
-            entries = entries,
-            tags = tags,
+    val initialResult = remember(entries.isEmpty(), batchSeed) {
+        LearnProgressStore.buildBalancedDeck(
+            pool = entries,
+            knownIds = knownIds,
             unknownIds = unknownIds,
-            onSelectDeck = { title, list ->
-                val unknownOnly = title == "Unknown Words"
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = list,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    isUnknownOnlyPool = unknownOnly
-                )
-                selectedPool = list
-                isUnknownOnly = unknownOnly
-                activeDeckTitle = title
-                activeDeck = result.entries
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = result.entries.map { it.id }.toSet()
-            },
-            onBack = onBack
-        )
-    } else {
-        DynamicCardsSession(
-            deckTitle = activeDeckTitle,
-            initialDeck = activeDeck.orEmpty(),
-            fromWrongIds = activeFromWrongIds,
-            sessionSize = sessionSize,
-            onSpeak = onSpeak,
-            onMarkKnown = onMarkKnown,
-            onMarkUnknown = onMarkUnknown,
-            onRestart = {
-                val basePool = selectedPool ?: activeDeck.orEmpty()
-                val result = LearnProgressStore.buildBalancedDeck(
-                    pool = basePool,
-                    knownIds = knownIds,
-                    unknownIds = unknownIds,
-                    maxCount = sessionSize,
-                    excludeIds = lastBatchIds,
-                    isUnknownOnlyPool = isUnknownOnly
-                )
-                activeDeck = result.entries
-                activeFromWrongIds = result.fromWrongIds
-                lastBatchIds = result.entries.map { it.id }.toSet()
-            },
-            onBackToPicker = {
-                activeDeck = null
-                selectedPool = null
-                activeFromWrongIds = emptySet()
-                lastBatchIds = emptySet()
-            }
+            maxCount = sessionSize,
+            excludeIds = if (batchSeed == 0) emptySet() else lastBatchIds,
+            isUnknownOnlyPool = false
         )
     }
+
+    LaunchedEffect(initialResult.entries) {
+        if (initialResult.entries.isNotEmpty()) {
+            lastBatchIds = initialResult.entries.map { it.id }.toSet()
+        }
+    }
+
+    DynamicCardsSession(
+        deckTitle = "Dynamic Cards",
+        initialDeck = initialResult.entries,
+        fromWrongIds = initialResult.fromWrongIds,
+        sessionSize = sessionSize,
+        onSpeak = onSpeak,
+        onMarkKnown = onMarkKnown,
+        onMarkUnknown = onMarkUnknown,
+        onRestart = { batchSeed++ },
+        onBackToPicker = onBack
+    )
 }
 
 @Composable
@@ -641,12 +649,6 @@ private fun DynamicCardsSession(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    SecondaryPillButton(
-                        text = "Choose Another Deck",
-                        icon = Icons.Rounded.Refresh,
-                        onClick = onBackToPicker,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         } else {
@@ -951,7 +953,7 @@ private fun DynamicCardsSession(
                                             .padding(12.dp)
                                     ) {
                                         Text(
-                                            text = currentEntry.example,
+                                            text = highlightWordInSentence(currentEntry.example, currentEntry),
                                             fontSize = 14.sp,
                                             lineHeight = 20.sp,
                                             fontStyle = FontStyle.Italic,

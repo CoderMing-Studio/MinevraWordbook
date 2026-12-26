@@ -97,7 +97,9 @@ import com.minevra.wordbook.widget.WidgetPrefs
 import com.minevra.wordbook.data.WordEntry
 import com.minevra.wordbook.data.DuplicateFormConflict
 import com.minevra.wordbook.data.LearnProgressStore
+import com.minevra.wordbook.data.PracticeSkill
 import com.minevra.wordbook.data.ReminderScheduler
+import com.minevra.wordbook.data.SkillProgressStore
 import com.minevra.wordbook.data.SoundEffectsManager
 import com.minevra.wordbook.data.TrashedEntry
 import com.minevra.wordbook.data.WordFamilyMatcher
@@ -675,6 +677,23 @@ fun WordbookApp(
                         val (k, u) = LearnProgressStore.clearStatus(context, id)
                         knownWordIds = k
                         unknownWordIds = u
+                    },
+                    onRecordSkillResult = { id, skill, isCorrect ->
+                        val outcome = SkillProgressStore.recordSkillResult(context, id, skill, isCorrect)
+                        if (skill == PracticeSkill.VOCAB) {
+                            knownWordIds = outcome.knownIds
+                            unknownWordIds = outcome.unknownIds
+                        }
+                        learnStats = LearnProgressStore.loadStats(context)
+                        WidgetPrefs.refreshAllWidgets(context)
+                        if (isCorrect) {
+                            xpPopupAmount = 10
+                            xpPopupNonce++
+                        }
+                        if (outcome.streakJustExtended) {
+                            streakJustExtended = true
+                            showFieryStreakScreen = true
+                        }
                     },
                     onAddEntries = { newItems, listTitle ->
                         val formIndex = WordFamilyMatcher.buildFormIndex(entries, dictionaryEngine)

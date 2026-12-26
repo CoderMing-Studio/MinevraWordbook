@@ -20,9 +20,22 @@ object AppMetadata {
     const val WEBSITE_URL = "https://www.coderming.com/"
     const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
     const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
-    const val CURRENT_VERSION = "1.4.1"
+    const val CURRENT_VERSION = "1.4.2"
 
     val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.4.2",
+            date = "December 2026",
+            highlights = listOf(
+                "Smaller, finer snowflakes that gently swirl and react as you move your finger across the screen.",
+                "Automatic Winter Night + Snow default theme during winter months (Dec–Feb) for new users who haven't chosen a custom theme.",
+                "Separated Mastery tracking into 4 independent skills: Vocabulary, Forms, Listening, and Spelling—so passing Listening or Spelling won't mark a word as known in Vocabulary.",
+                "Clearer Listening audio with automatic high-quality offline en-US voice selection, simple Slow & Normal buttons, and a 'Hear in Sentence' button when an example exists.",
+                "Spacing & hyphen tolerance in Spelling and Listening typing (e.g., 'mega city' is automatically accepted and corrected to 'megacity').",
+                "Removed deck selection screen from practice modes so drills launch immediately, with a cleaner 'Next Words' flow at the end.",
+                "Fixed Check Answers and Keyboard layout jump after tapping Next Word, and highlighted target words in purple inside practice example sentences."
+            )
+        ),
         ChangelogEntry(
             version = "1.4.1",
             date = "December 2026",
