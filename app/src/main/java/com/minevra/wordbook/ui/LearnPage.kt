@@ -1094,7 +1094,7 @@ private fun KnownUnknownScreen(
                                     } else {
                                         SkillProgressStore.recordSkillResult(
                                             context = context,
-                                            wordId = entry.id,
+                                            entryId = entry.id,
                                             skill = selectedSkill,
                                             isCorrect = selectedTab != 0
                                         )
