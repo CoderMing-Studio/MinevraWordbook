@@ -58,7 +58,8 @@ object WordIllustrationRegistry {
 
     fun hasIllustration(visualKey: String?): Boolean {
         if (visualKey.isNullOrBlank()) return false
-        return normalizeKey(visualKey) in SUPPORTED_KEYS
+        val norm = normalizeKey(visualKey)
+        return norm in SUPPORTED_KEYS || norm in SECTION1_VISUAL_KEYS
     }
 }
 
@@ -197,6 +198,7 @@ fun WordIllustrationCanvas(
             "croissant" -> drawCroissant()
             "dumpling" -> drawDumpling()
             "kebab" -> drawKebab()
+            else -> drawSection1Illustration(key)
         }
     }
 }

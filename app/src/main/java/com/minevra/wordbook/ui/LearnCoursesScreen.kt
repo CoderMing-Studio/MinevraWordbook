@@ -190,7 +190,32 @@ private fun buildLessonSteps(
         }
     }
 
-    steps.addAll(drills)
+    // Smart shuffle: keep recognition drills slightly ahead of active typing drills,
+    // shuffle both pools, and avoid showing the exact same word back-to-back.
+    fun smartShuffle(items: List<LessonStep>): List<LessonStep> {
+        val pool = items.shuffled().toMutableList()
+        val result = ArrayList<LessonStep>(pool.size)
+        while (pool.isNotEmpty()) {
+            val prevWord = result.lastOrNull()?.word?.word
+            val nextIdx = pool.indexOfFirst { !it.word.word.equals(prevWord, ignoreCase = true) }
+            val pickIdx = if (nextIdx >= 0) nextIdx else 0
+            result.add(pool.removeAt(pickIdx))
+        }
+        return result
+    }
+
+    val (typingDrills, recognitionDrills) = drills.partition {
+        it is LessonStep.VisualToSpell || it is LessonStep.WordFormationType || it is LessonStep.ContextualClozeType
+    }
+
+    // Mix most recognition drills first, then weave typing drills into the second half
+    val shuffledRec = smartShuffle(recognitionDrills)
+    val splitPoint = (shuffledRec.size / 2).coerceAtLeast(1)
+    val firstHalf = shuffledRec.take(splitPoint)
+    val secondHalf = smartShuffle(shuffledRec.drop(splitPoint) + typingDrills)
+
+    steps.addAll(firstHalf)
+    steps.addAll(secondHalf)
     return steps
 }
 
