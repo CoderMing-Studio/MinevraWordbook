@@ -419,11 +419,11 @@ private fun CorrectFormsSession(
                 AnimatedContent(
                     targetState = currentIndex,
                     transitionSpec = {
-                        (fadeIn(tween(220)) + slideInHorizontally(
-                            initialOffsetX = { it / 5 },
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
-                        ) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
-                            (fadeOut(tween(140)) + slideOutHorizontally(targetOffsetX = { -it / 5 }))
+                        ((fadeIn(tween(180)) + slideInHorizontally(
+                            initialOffsetX = { it / 6 },
+                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
+                        )) togetherWith (fadeOut(tween(120)) + slideOutHorizontally(targetOffsetX = { -it / 6 })))
+                            .using(null)
                     },
                     modifier = Modifier.weight(1f),
                     label = "cfQuestionAnim"

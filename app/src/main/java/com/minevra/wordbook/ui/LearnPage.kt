@@ -185,13 +185,13 @@ fun LearnPage(
                 onBack = { route = LearnRoute.HUB }
             )
 
-            LearnRoute.WORD_LIST -> VocabListsPage(
+            LearnRoute.WORD_LIST -> LearnCoursesPage(
                 existingEntries = entries,
                 dictionaryEngine = dictionaryEngine,
+                onSpeak = onSpeak,
                 onAddEntries = onAddEntries,
-                onManualEditWord = onManualEditWord,
                 onShowToast = onShowToast,
-                onBackToLearn = { route = LearnRoute.HUB }
+                onBack = { route = LearnRoute.HUB }
             )
 
             LearnRoute.PRACTISE -> PractiseScreen(
@@ -472,9 +472,9 @@ private fun LearnHubScreen(
                     modifier = Modifier.weight(1f)
                 )
                 BentoLearnTile(
-                    title = "Word Lists",
-                    subtitle = "Curated GitHub sets",
-                    badge = "EXPLORE",
+                    title = "Learn",
+                    subtitle = "Guided word courses",
+                    badge = "COURSES",
                     icon = Icons.Rounded.LibraryBooks,
                     accent = Color(0xFF58CC02),
                     onClick = {

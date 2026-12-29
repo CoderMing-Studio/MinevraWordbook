@@ -912,11 +912,11 @@ private fun FillingBlanksSession(
             AnimatedContent(
                 targetState = currentIndex,
                 transitionSpec = {
-                    (fadeIn(tween(220)) + slideInHorizontally(
-                        initialOffsetX = { it / 5 },
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
-                    ) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
-                        (fadeOut(tween(140)) + slideOutHorizontally(targetOffsetX = { -it / 5 }))
+                    ((fadeIn(tween(180)) + slideInHorizontally(
+                        initialOffsetX = { it / 6 },
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
+                    )) togetherWith (fadeOut(tween(120)) + slideOutHorizontally(targetOffsetX = { -it / 6 })))
+                        .using(null)
                 },
                 modifier = Modifier.weight(1f),
                 label = "fbQuestionAnim"
@@ -1112,15 +1112,7 @@ private fun FillingBlanksSession(
                 }
             }
 
-            // Dynamic Green (correct) / Red (wrong) slide-up Next Button panel
-            AnimatedVisibility(
-                visible = answered,
-                enter = fadeIn(tween(160)) + slideInVertically(
-                    initialOffsetY = { it / 2 },
-                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 460f)
-                ),
-                exit = fadeOut(tween(100)) + slideOutVertically(targetOffsetY = { it / 2 })
-            ) {
+            if (answered) {
                 AnswerFeedbackActionPanel(
                     isCorrect = isCorrect,
                     headline = if (isCorrect) "Correct! +$lastEarnedXp XP" else "Not quite",

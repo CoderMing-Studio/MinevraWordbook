@@ -775,12 +775,6 @@ private fun DynamicCardsSession(
                                 isExpanded = !isExpanded
                             }
                         }
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = 420f
-                            )
-                        )
                         .padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)

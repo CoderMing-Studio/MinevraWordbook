@@ -20,9 +20,19 @@ object AppMetadata {
     const val WEBSITE_URL = "https://www.coderming.com/"
     const val GITHUB_REPO_URL = "https://github.com/CoderMing-Studio/MinevraWordbook"
     const val GITHUB_ISSUES_URL = "https://github.com/CoderMing-Studio/MinevraWordbook/issues"
-    const val CURRENT_VERSION = "1.4.3"
+    const val CURRENT_VERSION = "1.5.0"
 
     val CHANGELOG: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.5.0",
+            date = "December 2026",
+            highlights = listOf(
+                "Replaced Word Lists with the brand-new interactive Learn Courses hub featuring horizontal filled vector cover illustrations and structured 5-word lessons.",
+                "Teach new vocabulary through 5 active learning methods: Contextual Cloze (choice + first-letter typing), Reverse Definition, Collocation Matching, Word Formation, and Odd One Out / Shades of Meaning.",
+                "Words already in your Wordbook are highlighted in green (and still practiced), while new words appear in purple and are automatically added & enriched into your Wordbook when you finish a lesson.",
+                "Eliminated card/question load jitter and post-render re-alignment jumps across Dynamic Cards, Filling Blanks, and Correct Forms."
+            )
+        ),
         ChangelogEntry(
             version = "1.4.3",
             date = "December 2026",
