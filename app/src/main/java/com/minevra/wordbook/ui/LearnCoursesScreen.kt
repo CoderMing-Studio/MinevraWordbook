@@ -488,17 +488,6 @@ private fun CourseUnitsScreen(
                 }
             }
 
-            item {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                ) {
-                    LegendDot(color = COLOR_NEW_WORD, label = "New word")
-                    LegendDot(color = COLOR_IN_WORDBOOK, label = "Already in Wordbook")
-                }
-            }
-
             items(units.indices.toList(), key = { it }) { unitIdx ->
                 val words = units[unitIdx]
                 val done = unitIdx in completedUnits
@@ -518,21 +507,13 @@ private fun CourseUnitsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = "LESSON ${unitIdx + 1}",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (done) COLOR_IN_WORDBOOK else COLOR_NEW_WORD
-                            )
-                            Text(
-                                text = "${words.size} Words · 5 Active Methods",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = c.ink
-                            )
-                        }
+                        Text(
+                            text = "Lesson ${unitIdx + 1}",
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (done) COLOR_IN_WORDBOOK else c.ink
+                        )
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
