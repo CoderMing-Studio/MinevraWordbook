@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -53,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -67,9 +69,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minevra.wordbook.data.CourseCategory
 import com.minevra.wordbook.data.CourseDetail
 import com.minevra.wordbook.data.CourseRepository
-import com.minevra.wordbook.data.CourseSummary
+import com.minevra.wordbook.data.CourseSection
+import com.minevra.wordbook.data.CourseTopicSummary
 import com.minevra.wordbook.data.CourseWord
 import com.minevra.wordbook.data.DictionaryEngine
 import com.minevra.wordbook.data.EntryType
@@ -88,6 +92,9 @@ private sealed interface LessonStep {
     val word: CourseWord
 
     data class Intro(override val word: CourseWord, val isInWordbook: Boolean) : LessonStep
+    data class VisualToWord(override val word: CourseWord, val options: List<String>) : LessonStep
+    data class WordToVisual(override val word: CourseWord, val visualOptions: List<CourseWord>) : LessonStep
+    data class VisualToSpell(override val word: CourseWord) : LessonStep
     data class ContextualClozeChoice(override val word: CourseWord, val options: List<String>) : LessonStep
     data class ReverseDefinition(override val word: CourseWord, val options: List<String>) : LessonStep
     data class CollocationMatch(override val word: CourseWord, val options: List<String>) : LessonStep
@@ -99,30 +106,64 @@ private sealed interface LessonStep {
 
 private fun buildLessonSteps(
     unitWords: List<CourseWord>,
-    allCourseWords: List<CourseWord>,
+    allTopicWords: List<CourseWord>,
     savedWordKeys: Set<String>
 ): List<LessonStep> {
     val steps = mutableListOf<LessonStep>()
-    val allHeadwords = allCourseWords.map { it.word }.distinct()
+    val allHeadwords = allTopicWords.map { it.word }.distinct()
+    val visualPool = allTopicWords.filter { WordIllustrationRegistry.hasIllustration(it.visualKey) }
 
-    // Phase 1: Introduce each word (green if already in Wordbook, purple if new)
+    // Phase 1: Intro cards (NO example sentence so zero spoilers for subsequent drills!)
     unitWords.forEach { w ->
         steps.add(LessonStep.Intro(w, isInWordbook = w.word.lowercase() in savedWordKeys))
     }
 
-    // Phase 2: Mixed 5-method active learning drills
+    // Phase 2: Visual + 5-method active learning drills
     val drills = mutableListOf<LessonStep>()
     unitWords.forEachIndexed { idx, w ->
-        // 1. Contextual Cloze (multiple choice)
-        val clozeOpts = (w.clozeDistractors.take(2) + w.word).distinct().shuffled()
-        drills.add(LessonStep.ContextualClozeChoice(w, clozeOpts))
+        val hasArt = WordIllustrationRegistry.hasIllustration(w.visualKey)
 
-        // 2. Reverse Definition
-        val defDistractors = allHeadwords
-            .filter { !it.equals(w.word, ignoreCase = true) }
-            .shuffled()
-            .take(3)
-        drills.add(LessonStep.ReverseDefinition(w, (defDistractors + w.word).shuffled()))
+        if (hasArt) {
+            // Picture -> Word choice
+            val distractors = allHeadwords
+                .filter { !it.equals(w.word, ignoreCase = true) }
+                .shuffled()
+                .take(3)
+            if (distractors.size >= 2) {
+                drills.add(LessonStep.VisualToWord(w, (distractors + w.word).shuffled()))
+            }
+
+            // Word -> 2x2 Picture Grid (when at least 4 illustrated words exist in topic)
+            val otherVisuals = visualPool
+                .filter { !it.word.equals(w.word, ignoreCase = true) }
+                .shuffled()
+                .take(3)
+            if (otherVisuals.size == 3) {
+                drills.add(LessonStep.WordToVisual(w, (otherVisuals + w).shuffled()))
+            }
+
+            // Picture -> Spell on 2 words per unit for active recall
+            if (idx == 0 || idx == unitWords.lastIndex) {
+                drills.add(LessonStep.VisualToSpell(w))
+            }
+        }
+
+        // 1. Contextual Cloze (multiple choice)
+        if (w.clozeSentence.contains("___") && w.clozeDistractors.size >= 2) {
+            val clozeOpts = (w.clozeDistractors.take(2) + w.word).distinct().shuffled()
+            drills.add(LessonStep.ContextualClozeChoice(w, clozeOpts))
+        }
+
+        // 2. Reverse Definition (for non-visualOnly words so pure picture topics stay visual!)
+        if (!w.visualOnly && w.simpleDefinition.isNotBlank()) {
+            val defDistractors = allHeadwords
+                .filter { !it.equals(w.word, ignoreCase = true) }
+                .shuffled()
+                .take(3)
+            if (defDistractors.size >= 2) {
+                drills.add(LessonStep.ReverseDefinition(w, (defDistractors + w.word).shuffled()))
+            }
+        }
 
         // 3. Collocation Matching
         if (w.collocations.correct.isNotEmpty() && w.collocations.wrong.isNotEmpty()) {
@@ -130,8 +171,8 @@ private fun buildLessonSteps(
             drills.add(LessonStep.CollocationMatch(w, colOpts))
         }
 
-        // 4. Word Formation (typing)
-        if (w.wordFormation.answer.isNotBlank() && w.wordFormation.sentence.isNotBlank()) {
+        // 4. Word Formation
+        if (w.wordFormation.answer.isNotBlank() && w.wordFormation.sentence.contains("___")) {
             drills.add(LessonStep.WordFormationType(w))
         }
 
@@ -143,8 +184,8 @@ private fun buildLessonSteps(
             drills.add(LessonStep.ShadesOrder(w, w.shades.shuffled()))
         }
 
-        // Follow-up active recall: Contextual Cloze with first-letter typing hint on 2 words per unit
-        if (idx == 0 || idx == unitWords.lastIndex) {
+        // Active Recall Contextual Cloze typing on non-visual words
+        if (!hasArt && w.clozeSentence.contains("___") && (idx == 0 || idx == unitWords.lastIndex)) {
             drills.add(LessonStep.ContextualClozeType(w))
         }
     }
@@ -170,44 +211,44 @@ fun LearnCoursesPage(
         existingEntries.map { it.displayHeadword.trim().lowercase() }.toSet()
     }
 
-    var courses by remember { mutableStateOf<List<CourseSummary>>(emptyList()) }
+    var sections by remember { mutableStateOf<List<CourseSection>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    var selectedCourse by remember { mutableStateOf<CourseDetail?>(null) }
-    var loadingCourseId by remember { mutableStateOf<String?>(null) }
+    var selectedCategory by remember { mutableStateOf<CourseCategory?>(null) }
+    var selectedTopic by remember { mutableStateOf<CourseDetail?>(null) }
+    var loadingTopicId by remember { mutableStateOf<String?>(null) }
     var activeUnitIndex by remember { mutableStateOf<Int?>(null) }
     var progressRefreshNonce by remember { mutableIntStateOf(0) }
 
-    fun loadIndex() {
+    fun loadCatalog() {
         scope.launch {
             isLoading = true
             errorMessage = null
-            val res = CourseRepository.fetchCourseIndex(context)
-            res.onSuccess { courses = it }
+            val res = CourseRepository.fetchCatalog(context)
+            res.onSuccess { sections = it }
                 .onFailure { errorMessage = it.message ?: "Failed to load courses" }
             isLoading = false
         }
     }
 
-    LaunchedEffect(Unit) { loadIndex() }
+    LaunchedEffect(Unit) { loadCatalog() }
 
-    BackHandler(enabled = activeUnitIndex != null || selectedCourse != null) {
-        if (activeUnitIndex != null) {
-            activeUnitIndex = null
-        } else if (selectedCourse != null) {
-            selectedCourse = null
+    BackHandler(enabled = activeUnitIndex != null || selectedTopic != null || selectedCategory != null) {
+        when {
+            activeUnitIndex != null -> activeUnitIndex = null
+            selectedTopic != null -> selectedTopic = null
+            selectedCategory != null -> selectedCategory = null
         }
     }
 
-    val currentCourse = selectedCourse
+    val currentTopic = selectedTopic
     val currentUnitIdx = activeUnitIndex
-
-    if (currentCourse != null && currentUnitIdx != null) {
-        val units = remember(currentCourse) { currentCourse.words.chunked(5) }
+    if (currentTopic != null && currentUnitIdx != null) {
+        val units = remember(currentTopic) { currentTopic.words.chunked(5) }
         val unitWords = units.getOrElse(currentUnitIdx) { emptyList() }
         CourseLessonSession(
-            course = currentCourse,
+            course = currentTopic,
             unitIndex = currentUnitIdx,
             unitWords = unitWords,
             savedWordKeys = savedWordKeys,
@@ -215,7 +256,7 @@ fun LearnCoursesPage(
             onSpeak = onSpeak,
             onAddEntries = onAddEntries,
             onCompleteUnit = {
-                CourseRepository.markUnitCompleted(context, currentCourse.id, currentUnitIdx)
+                CourseRepository.markUnitCompleted(context, currentTopic.id, currentUnitIdx)
                 progressRefreshNonce++
                 activeUnitIndex = null
             },
@@ -224,20 +265,44 @@ fun LearnCoursesPage(
         return
     }
 
-    if (currentCourse != null) {
+    if (currentTopic != null) {
         CourseUnitsScreen(
-            course = currentCourse,
+            course = currentTopic,
             savedWordKeys = savedWordKeys,
-            completedUnits = remember(currentCourse.id, progressRefreshNonce) {
-                CourseRepository.getCompletedUnits(context, currentCourse.id)
+            completedUnits = remember(currentTopic.id, progressRefreshNonce) {
+                CourseRepository.getCompletedUnits(context, currentTopic.id)
             },
             onStartUnit = { idx -> activeUnitIndex = idx },
-            onBack = { selectedCourse = null }
+            onBack = { selectedTopic = null }
         )
         return
     }
 
-    // Main Illustrated Course Catalog
+    val currentCategory = selectedCategory
+    if (currentCategory != null) {
+        CategoryTopicsScreen(
+            category = currentCategory,
+            loadingTopicId = loadingTopicId,
+            progressRefreshNonce = progressRefreshNonce,
+            onSelectTopic = { topicSummary ->
+                if (!topicSummary.ready) {
+                    onShowToast("Coming soon in the next content update!")
+                } else {
+                    loadingTopicId = topicSummary.id
+                    scope.launch {
+                        val res = CourseRepository.fetchTopicDetail(context, topicSummary, currentCategory.illustration)
+                        loadingTopicId = null
+                        res.onSuccess { selectedTopic = it }
+                            .onFailure { onShowToast(it.message ?: "Could not open topic") }
+                    }
+                }
+            },
+            onBack = { selectedCategory = null }
+        )
+        return
+    }
+
+    // Level 1: Main Illustrated Categories grouped by Sections
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -279,7 +344,7 @@ fun LearnCoursesPage(
             SmallIconButton(
                 icon = Icons.Rounded.Refresh,
                 contentDescription = "Refresh",
-                onClick = { loadIndex() }
+                onClick = { loadCatalog() }
             )
         }
 
@@ -304,118 +369,102 @@ fun LearnCoursesPage(
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(14.dp))
-                    PrimaryPillButton(text = "Retry", onClick = { loadIndex() })
+                    PrimaryPillButton(text = "Retry", onClick = { loadCatalog() })
                 }
             }
             else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    items(courses, key = { it.id }) { summary ->
-                        val completed = remember(summary.id, progressRefreshNonce) {
-                            CourseRepository.getCompletedUnits(context, summary.id)
+                    sections.forEach { section ->
+                        item(key = "sec_${section.id}") {
+                            Text(
+                                text = section.title.uppercase(),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp,
+                                color = c.inkMuted,
+                                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                            )
                         }
-                        val totalUnits = ((summary.wordCount + 4) / 5).coerceAtLeast(1)
-                        val isOpening = loadingCourseId == summary.id
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .ambientGlow(c.glowSubtle, cornerRadius = 22.dp, blurRadius = 16.dp, offsetY = 4.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(c.bgElevated)
-                                .border(1.dp, c.border, RoundedCornerShape(22.dp))
-                                .clickable(enabled = !isOpening) {
-                                    loadingCourseId = summary.id
-                                    scope.launch {
-                                        val res = CourseRepository.fetchCourseDetail(context, summary)
-                                        loadingCourseId = null
-                                        res.onSuccess { selectedCourse = it }
-                                            .onFailure { onShowToast(it.message ?: "Failed to open course") }
-                                    }
-                                }
-                        ) {
-                            // Horizontal rich vector illustration cover
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                CourseCoverIllustration(
-                                    illustrationKey = summary.illustration,
-                                    height = 152.dp
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .padding(12.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.45f))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = summary.level,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                                if (isOpening) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.Black.copy(alpha = 0.5f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            strokeWidth = 2.5.dp,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Title & metadata below the horizontal cover
+                        items(section.categories, key = { it.id }) { cat ->
+                            val readyCount = cat.topics.count { it.ready }
+                            val totalTopics = cat.topics.size
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    .ambientGlow(c.glowSubtle, cornerRadius = 22.dp, blurRadius = 16.dp, offsetY = 4.dp)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(c.bgElevated)
+                                    .border(1.dp, c.border, RoundedCornerShape(22.dp))
+                                    .clickable { selectedCategory = cat }
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = summary.title,
-                                        fontFamily = FontFamily.Serif,
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = c.ink
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    CourseCoverIllustration(
+                                        illustrationKey = cat.illustration,
+                                        height = 144.dp
                                     )
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                        tint = c.inkMuted,
-                                        modifier = Modifier.size(20.dp)
+                                    if (readyCount == 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(12.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.52f))
+                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "SOON",
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = cat.title,
+                                            fontFamily = FontFamily.Serif,
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = c.ink
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = c.inkMuted,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = cat.subtitle,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 17.sp,
+                                        color = c.inkSecondary
+                                    )
+                                    Text(
+                                        text = if (readyCount > 0) "$readyCount/$totalTopics topics available"
+                                        else "$totalTopics topics · coming soon",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.5.sp,
+                                        color = if (readyCount > 0) COLOR_IN_WORDBOOK else c.inkMuted
                                     )
                                 }
-                                Text(
-                                    text = summary.subtitle,
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    color = c.inkSecondary
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "${summary.wordCount} words · ${completed.size}/$totalUnits lessons completed",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    color = if (completed.size >= totalUnits) COLOR_IN_WORDBOOK else c.inkMuted
-                                )
                             }
                         }
                     }
@@ -424,6 +473,177 @@ fun LearnCoursesPage(
         }
     }
 }
+
+/* ==================== LEVEL 2: CATEGORY -> TOPICS ==================== */
+
+@Composable
+private fun CategoryTopicsScreen(
+    category: CourseCategory,
+    loadingTopicId: String?,
+    progressRefreshNonce: Int,
+    onSelectTopic: (CourseTopicSummary) -> Unit,
+    onBack: () -> Unit
+) {
+    val c = LocalWordbookColors.current
+    val context = LocalContext.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SmallIconButton(
+                icon = Icons.Rounded.ArrowBack,
+                contentDescription = "Back",
+                onClick = onBack
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = category.title,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = c.ink
+                )
+                Text(
+                    text = "${category.topics.size} topics",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = c.inkMuted
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                ) {
+                    CourseCoverIllustration(illustrationKey = category.illustration, height = 140.dp)
+                }
+            }
+
+            items(category.topics, key = { it.id }) { topic ->
+                val completed = remember(topic.id, progressRefreshNonce) {
+                    CourseRepository.getCompletedUnits(context, topic.id)
+                }
+                val totalUnits = ((topic.wordCount + 4) / 5).coerceAtLeast(1)
+                val isOpening = loadingTopicId == topic.id
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (topic.ready) 1f else 0.55f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(c.bgElevated)
+                        .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                        .clickable(enabled = !isOpening) { onSelectTopic(topic) }
+                        .padding(horizontal = 16.dp, vertical = 15.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(COLOR_NEW_WORD.copy(alpha = 0.14f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = topic.level,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = COLOR_NEW_WORD
+                                )
+                            }
+                            if (topic.visualMode) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(COLOR_IN_WORDBOOK.copy(alpha = 0.14f))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Image,
+                                        contentDescription = null,
+                                        tint = COLOR_IN_WORDBOOK,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = "VISUAL",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = COLOR_IN_WORDBOOK
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = topic.title,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 17.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (topic.ready) {
+                                "${topic.wordCount} words · ${completed.size}/$totalUnits lessons"
+                            } else {
+                                "Coming soon"
+                            },
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = c.inkMuted
+                        )
+                    }
+
+                    if (isOpening) {
+                        CircularProgressIndicator(
+                            color = c.accent,
+                            strokeWidth = 2.2.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = c.inkMuted,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ==================== LEVEL 3: TOPIC -> 5-WORD LESSONS ==================== */
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -460,7 +680,7 @@ private fun CourseUnitsScreen(
                 Text(
                     text = course.title,
                     fontFamily = FontFamily.Serif,
-                    fontSize = 21.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Medium,
                     color = c.ink
                 )
@@ -484,7 +704,7 @@ private fun CourseUnitsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
                 ) {
-                    CourseCoverIllustration(illustrationKey = course.illustration, height = 140.dp)
+                    CourseCoverIllustration(illustrationKey = course.illustration, height = 136.dp)
                 }
             }
 
@@ -559,22 +779,7 @@ private fun CourseUnitsScreen(
     }
 }
 
-@Composable
-private fun LegendDot(color: Color, label: String) {
-    val c = LocalWordbookColors.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(9.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Text(text = label, fontSize = 12.sp, color = c.inkSecondary)
-    }
-}
+/* ==================== LEVEL 4: INTERACTIVE LESSON SESSION ==================== */
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -628,9 +833,10 @@ private fun CourseLessonSession(
                             val f = dictionaryEngine.extractWordForms(cw.word).first
                             f to dictionaryEngine.extractInflections(cw.word, f)
                         }
-                        val meanings = online?.meanings?.takeIf { it.isNotEmpty() } ?: listOf(cw.simpleDefinition)
+                        val meanings = online?.meanings?.takeIf { it.isNotEmpty() }
+                            ?: listOf(cw.simpleDefinition).filter { it.isNotBlank() }
                         val example = online?.example?.takeIf { it.isNotBlank() }
-                            ?: cw.clozeSentence.replace("___", cw.word)
+                            ?: cw.clozeSentence.replace("___", cw.word).takeIf { it.isNotBlank() }.orEmpty()
                         built.add(
                             WordEntry(
                                 id = "e_${baseTime}_${idx}_${(100..999).random()}",
@@ -690,7 +896,7 @@ private fun CourseLessonSession(
                     Text(
                         text = "${course.title} · Lesson ${unitIndex + 1}",
                         fontFamily = FontFamily.Serif,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Medium,
                         color = c.ink
                     )
@@ -794,7 +1000,9 @@ private fun CourseLessonSession(
                 }
             }
         } else {
-            val isTypingStep = currentStep is LessonStep.WordFormationType || currentStep is LessonStep.ContextualClozeType
+            val isTypingStep = currentStep is LessonStep.WordFormationType ||
+                currentStep is LessonStep.ContextualClozeType ||
+                currentStep is LessonStep.VisualToSpell
             val wordHighlightColor = if (currentStep.word.word.lowercase() in savedWordKeys) COLOR_IN_WORDBOOK else COLOR_NEW_WORD
 
             Column(
@@ -807,30 +1015,33 @@ private fun CourseLessonSession(
                 when (currentStep) {
                     is LessonStep.Intro -> {
                         val badgeColor = if (currentStep.isInWordbook) COLOR_IN_WORDBOOK else COLOR_NEW_WORD
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(badgeColor.copy(alpha = 0.15f))
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = if (currentStep.isInWordbook) "IN YOUR WORDBOOK" else "NEW WORD",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = badgeColor
-                            )
-                        }
+                        val hasArt = WordIllustrationRegistry.hasIllustration(currentStep.word.visualKey)
 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(24.dp))
                                 .background(c.bgElevated)
-                                .border(1.5.dp, badgeColor.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                                .border(1.5.dp, badgeColor.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
                                 .padding(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
+                            if (hasArt) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(168.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(c.bgSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    WordIllustrationCanvas(
+                                        visualKey = currentStep.word.visualKey,
+                                        size = 148.dp
+                                    )
+                                }
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -857,33 +1068,166 @@ private fun CourseLessonSession(
                                     onClick = { onSpeak(currentStep.word.word) }
                                 )
                             }
-                            HorizontalDivider(thickness = 1.dp, color = c.border)
-                            Text(
-                                text = currentStep.word.simpleDefinition,
-                                fontSize = 16.sp,
-                                lineHeight = 23.sp,
-                                color = c.ink
-                            )
-                            val fullEx = currentStep.word.clozeSentence.replace("___", currentStep.word.word)
-                            Text(
-                                text = buildAnnotatedString {
-                                    val idx = fullEx.indexOf(currentStep.word.word, ignoreCase = true)
-                                    if (idx >= 0) {
-                                        append(fullEx.substring(0, idx))
-                                        withStyle(SpanStyle(color = badgeColor, fontWeight = FontWeight.Bold)) {
-                                            append(fullEx.substring(idx, idx + currentStep.word.word.length))
-                                        }
-                                        append(fullEx.substring(idx + currentStep.word.word.length))
-                                    } else {
-                                        append(fullEx)
-                                    }
-                                },
-                                fontFamily = FontFamily.Serif,
-                                fontSize = 15.5.sp,
-                                lineHeight = 22.sp,
-                                color = c.inkSecondary
+
+                            // Show definition ONLY for non-visualOnly words; NEVER show example sentence here!
+                            if (!hasArt || (!currentStep.word.visualOnly && currentStep.word.simpleDefinition.isNotBlank())) {
+                                HorizontalDivider(thickness = 1.dp, color = c.border)
+                                Text(
+                                    text = currentStep.word.simpleDefinition,
+                                    fontSize = 16.sp,
+                                    lineHeight = 23.sp,
+                                    color = c.ink,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    is LessonStep.VisualToWord -> {
+                        StepLabel("LOOK & CHOOSE THE WORD")
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(c.bgElevated)
+                                .border(1.dp, c.border, RoundedCornerShape(22.dp))
+                                .padding(vertical = 18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            WordIllustrationCanvas(
+                                visualKey = currentStep.word.visualKey,
+                                size = 152.dp
                             )
                         }
+                        ChoiceOptionList(
+                            options = currentStep.options,
+                            correctAnswer = currentStep.word.word,
+                            picked = pickedOption,
+                            checked = checked,
+                            onPick = { opt ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                pickedOption = opt
+                                val ok = opt.equals(currentStep.word.word, ignoreCase = true)
+                                isCorrect = ok
+                                checked = true
+                                if (ok) {
+                                    SoundEffectsManager.playCorrect(context)
+                                    LearnProgressStore.awardBonusXp(context, 10)
+                                } else {
+                                    SoundEffectsManager.playWrong(context)
+                                }
+                            }
+                        )
+                    }
+
+                    is LessonStep.WordToVisual -> {
+                        StepLabel("TAP THE MATCHING PICTURE")
+                        PromptCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = currentStep.word.word,
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = wordHighlightColor
+                                )
+                                SmallIconButton(
+                                    icon = Icons.Rounded.VolumeUp,
+                                    contentDescription = "Pronounce",
+                                    onClick = { onSpeak(currentStep.word.word) }
+                                )
+                            }
+                        }
+
+                        // 2x2 Visual Card Grid
+                        val rows = currentStep.visualOptions.chunked(2)
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            rows.forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    rowItems.forEach { optWord ->
+                                        val isPicked = pickedOption == optWord.word
+                                        val isRight = optWord.word.equals(currentStep.word.word, ignoreCase = true)
+                                        val bg by animateColorAsState(
+                                            targetValue = when {
+                                                !checked -> c.bgElevated
+                                                isRight -> COLOR_IN_WORDBOOK.copy(alpha = 0.16f)
+                                                isPicked -> Color(0xFFE05A47).copy(alpha = 0.16f)
+                                                else -> c.bgSoft
+                                            },
+                                            animationSpec = tween(150),
+                                            label = "visGridBg"
+                                        )
+                                        val brd by animateColorAsState(
+                                            targetValue = when {
+                                                !checked -> c.border
+                                                isRight -> COLOR_IN_WORDBOOK
+                                                isPicked -> Color(0xFFE05A47)
+                                                else -> c.border
+                                            },
+                                            animationSpec = tween(150),
+                                            label = "visGridBrd"
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(142.dp)
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .background(bg)
+                                                .border(
+                                                    if (checked && (isRight || isPicked)) 2.dp else 1.dp,
+                                                    brd,
+                                                    RoundedCornerShape(20.dp)
+                                                )
+                                                .clickable(enabled = !checked) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    pickedOption = optWord.word
+                                                    val ok = isRight
+                                                    isCorrect = ok
+                                                    checked = true
+                                                    if (ok) {
+                                                        SoundEffectsManager.playCorrect(context)
+                                                        LearnProgressStore.awardBonusXp(context, 10)
+                                                    } else {
+                                                        SoundEffectsManager.playWrong(context)
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            WordIllustrationCanvas(
+                                                visualKey = optWord.visualKey,
+                                                size = 112.dp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    is LessonStep.VisualToSpell -> {
+                        StepLabel("LOOK & SPELL THE WORD")
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(c.bgElevated)
+                                .border(1.dp, c.border, RoundedCornerShape(22.dp))
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            WordIllustrationCanvas(
+                                visualKey = currentStep.word.visualKey,
+                                size = 144.dp
+                            )
+                        }
+                        TypedBox(typedAnswer = typedAnswer, checked = checked, isCorrect = isCorrect)
                     }
 
                     is LessonStep.ContextualClozeChoice -> {
@@ -1242,6 +1586,7 @@ private fun CourseLessonSession(
                     val expectedStr = when (currentStep) {
                         is LessonStep.WordFormationType -> currentStep.word.wordFormation.answer.trim()
                         is LessonStep.ContextualClozeType -> currentStep.word.word.trim()
+                        is LessonStep.VisualToSpell -> currentStep.word.word.trim()
                         else -> ""
                     }
                     ThemeQwertyKeyboard(
@@ -1251,7 +1596,9 @@ private fun CourseLessonSession(
                         onSpace = { if (typedAnswer.isNotEmpty() && !typedAnswer.endsWith(' ')) typedAnswer += ' ' },
                         submitEnabled = typedAnswer.trim().isNotEmpty(),
                         onSubmit = {
-                            val ok = typedAnswer.trim().equals(expectedStr, ignoreCase = true)
+                            val normTyped = typedAnswer.trim().lowercase().replace(Regex("[\\s-]+"), "")
+                            val normExp = expectedStr.lowercase().replace(Regex("[\\s-]+"), "")
+                            val ok = typedAnswer.trim().equals(expectedStr, ignoreCase = true) || normTyped == normExp
                             isCorrect = ok
                             checked = true
                             if (ok) {

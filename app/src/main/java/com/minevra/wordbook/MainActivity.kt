@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
         val storage = WordbookStorage(applicationContext)
         val dictionaryEngine = DictionaryEngine(applicationContext)
         ttsManager = TtsManager(applicationContext)
+        com.minevra.wordbook.data.SoundEffectsManager.preload(applicationContext)
 
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
