@@ -27,9 +27,11 @@ object AppMetadata {
             version = "1.5.0",
             date = "December 2026",
             highlights = listOf(
-                "Replaced Word Lists with the brand-new interactive Learn Courses hub featuring horizontal filled vector cover illustrations and structured 5-word lessons.",
-                "Teach new vocabulary through 5 active learning methods: Contextual Cloze (choice + first-letter typing), Reverse Definition, Collocation Matching, Word Formation, and Odd One Out / Shades of Meaning.",
+                "Replaced Word Lists with the brand-new interactive Learn Courses hub featuring 5 sections, 24 richly illustrated horizontal category banners, 127 complete topics, and ~2,500 curated words from A0 to C2.",
+                "Added 600+ handcrafted, colorful filled vector word illustrations with dedicated visual drills (Picture → Word, Word → 2×2 Picture Grid, and Picture → Spell) and spoiler-free Intro cards.",
+                "Upgraded lessons to introduce all 5 words first and then smart-shuffle active exercises (Contextual Cloze, Reverse Definition, Collocation Matching, Word Formation, and Odd One Out / Shades of Meaning) with zero back-to-back word repeats.",
                 "Words already in your Wordbook are highlighted in green (and still practiced), while new words appear in purple and are automatically added & enriched into your Wordbook when you finish a lesson.",
+                "Upgraded answer sound effects to preloaded zero-latency SoundPool audio so correct and wrong chimes never drop out during practice or TTS playback.",
                 "Eliminated card/question load jitter and post-render re-alignment jumps across Dynamic Cards, Filling Blanks, and Correct Forms."
             )
         ),

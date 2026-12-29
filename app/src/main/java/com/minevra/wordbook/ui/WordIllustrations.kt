@@ -62,7 +62,8 @@ object WordIllustrationRegistry {
         return norm in SUPPORTED_KEYS ||
             norm in SECTION1_VISUAL_KEYS ||
             norm in SECTION2_VISUAL_KEYS ||
-            norm in SECTION3_VISUAL_KEYS
+            norm in SECTION3_VISUAL_KEYS ||
+            norm in SECTION4_VISUAL_KEYS
     }
 }
 
@@ -203,7 +204,9 @@ fun WordIllustrationCanvas(
             "kebab" -> drawKebab()
             else -> if (!drawSection1Illustration(key)) {
                 if (!drawSection2Illustration(key)) {
-                    drawSection3Illustration(key)
+                    if (!drawSection3Illustration(key)) {
+                        drawSection4Illustration(key)
+                    }
                 }
             }
         }
